@@ -60,6 +60,10 @@ class Settings(BaseSettings):
 
     # One-sided "milestone" alt lines (e.g. 25+ points) are only flagged inside this price band:
     # deep tails are where any model's error is largest relative to the price.
+    # Markets that are still projected (stat board) but never flagged as plays. As of Nov 30 2026 these ran
+    # ~46-47% (about -13% ROI) over 200+ picks each; review again once more data is in.
+    no_flag_markets: tuple[str, ...] = ("player_assists", "player_threes")
+
     max_model_market_gap: float = 0.30
     alt_edge_threshold: float = 0.10
     alt_min_price: int = -250
