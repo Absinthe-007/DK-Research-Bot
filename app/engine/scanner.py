@@ -175,6 +175,8 @@ async def scan(sport: str) -> int:
                             res.edge >= st.alt_edge_threshold
                             and st.alt_min_price <= row["price"] <= st.alt_max_price
                         )
+                    if ck[2] in st.no_flag_markets:
+                        res.flagged = False   # projected and shown, but not a play (poor graded record)
                     if anchored is None or proj.inputs.get("suppressed") or is_est:
                         res.flagged = False   # no market anchor / implausible gap / fake price: informational only
                     results.append((proj, row, kind, res))
