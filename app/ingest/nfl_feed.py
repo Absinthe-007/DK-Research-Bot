@@ -146,7 +146,14 @@ def _as_dt(v):
 async def _load(name: str, **kw):
     import nflreadpy as nfl
 
-    return await asyncio.to_thread(getattr(nfl, name), **kw)
+    # nflverse release files are occasionally mid-update (truncated parquet); one short retry clears it.
+    for attempt in range(3):
+        try:
+            return await asyncio.to_thread(getattr(nfl, name), **kw)
+        except Exception:
+            if attempt == 2:
+                raise
+            await asyncio.sleep(5 * (attempt + 1))
 
 
 async def load_players_map() -> dict[str, str]:
