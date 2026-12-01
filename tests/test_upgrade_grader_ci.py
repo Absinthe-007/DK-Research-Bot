@@ -56,7 +56,7 @@ WF = ROOT / ".github" / "workflows"
 
 
 @pytest.mark.parametrize("name,cron", [("01_daily_ingest.yml", "0 13 * * *"), ("03_postgame_grade.yml", "17 6 * * *"),
-                                        ("02_odds_snapshot.yml", "0 15,19,23,3 * * *")])
+                                        ("02_odds_snapshot.yml", "0 20 * * *")])
 def test_workflow_schedule_and_concurrency(name, cron):
     text = (WF / name).read_text()
     assert f'cron: "{cron}"' in text

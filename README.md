@@ -90,7 +90,7 @@ ESPN remains the primary source. With a free key from the-odds-api.com the pipel
 
 Add it under **Settings → Secrets and variables → Actions → New repository secret**, name `ODDS_API_KEY`. Remove the secret to turn it off.
 
-Credit use is capped so the free tier (~500 credits/month) lasts: `odds_api_max_credits_per_run` (40), a reserve floor `odds_api_min_remaining` (60, env `ODDS_API_MIN_REMAINING`), and `odds_api_min_refetch_minutes` (120) per game. The snapshot runs every 4 hours (15, 19, 23 and 03 UTC) rather than more often for the same reason (about 9-12 credits per sport on a game day), and the daily ingest no longer calls the Odds API. Kalshi and Polymarket are free.
+Credit use is capped so the free tier (~500 credits/month) lasts: `odds_api_max_credits_per_run` (40), a reserve floor `odds_api_min_remaining` (60, env `ODDS_API_MIN_REMAINING`), and `odds_api_min_refetch_minutes` (120) per game. Odds are fetched twice a day, timed for picking 12-24 hours ahead: the 13:00 UTC daily ingest (both sports) and a 20:00 UTC NBA-only snapshot (about 9 credits a day in all). Kalshi and Polymarket are free.
 
 ## Run locally
 

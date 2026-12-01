@@ -1,15 +1,16 @@
 name: 02 odds snapshot
 
-# Every 4 hours across the hours games are played (15:00, 19:00, 23:00, 03:00 UTC), to stay inside the Odds API free tier. A cheap gate job asks
-# ESPN whether any game starts within the next 6 hours; if not, nothing else runs and the database is never touched.
-# Lines are frozen at tip-off / kickoff, so the last snapshot before the start is the closing line used for CLV.
+# One scheduled run a day at 20:00 UTC (23:00 Nairobi), NBA only: the night-before snapshot for tomorrow's slate, so
+# it costs 3 Odds API credits a day. The other decision-time snapshot is the 13:00 UTC daily ingest (both sports,
+# ~12h before NBA tips). A cheap gate job asks ESPN whether a game starts within the next 8 hours; if not, nothing
+# else runs and the database is never touched. Manual runs can pick the sport and window.
 #
-# Credits: The Odds API charges per market per call (3 per sport per run for h2h/spreads/totals), so at most 4 runs a day is
-# about 12 credits per sport on a game day (typically 3 runs on an NBA night, about 9 credits). The run stops at ODDS_API_MIN_REMAINING (default 60). Kalshi and Polymarket
-# are free. To poll more often, edit the cron below (a paid key is advisable).
+# Credits: The Odds API charges per market per call (3 per sport per run for h2h/spreads/totals). Together with the
+# daily ingest that is about 9 credits a day (~270 a month), inside the free 500. The run stops at
+# ODDS_API_MIN_REMAINING (default 60). Kalshi and Polymarket are free.
 on:
   schedule:
-    - cron: "0 15,19,23,3 * * *"
+    - cron: "0 20 * * *"
   workflow_dispatch:
     inputs:
       sport:
@@ -18,7 +19,7 @@ on:
         default: both
       hours:
         description: "only poll when a game starts within this many hours"
-        default: "6"
+        default: "8"
 
 permissions:
   contents: write
@@ -44,11 +45,11 @@ jobs:
       - run: pip install --quiet httpx pydantic-settings
       - id: gate
         env:
-          IN_SPORT: ${{ inputs.sport }}
-          IN_HOURS: ${{ inputs.hours }}
+          IN_SPORT: ${{ inputs.sport || 'NBA' }}
+          IN_HOURS: ${{ inputs.hours || '8' }}
         run: |
           if [ "$IN_SPORT" = "NBA" ] || [ "$IN_SPORT" = "NFL" ]; then ARGS="--sport $IN_SPORT"; else ARGS=""; fi
-          python -m app.pipeline_v2 gate --hours "${IN_HOURS:-6}" $ARGS
+          python -m app.pipeline_v2 gate --hours "${IN_HOURS:-8}" $ARGS
 
   snapshot:
     needs: gate
@@ -73,10 +74,10 @@ jobs:
         env:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           SPORTS: ${{ needs.gate.outputs.sports }}
-          IN_HOURS: ${{ inputs.hours }}
+          IN_HOURS: ${{ inputs.hours || '8' }}
         run: |
           for SP in $(echo "$SPORTS" | tr ',' ' '); do
-            python -m app.pipeline_v2 odds --sport "$SP" --hours "${IN_HOURS:-6}" || echo "::warning::$SP snapshot failed"
+            python -m app.pipeline_v2 odds --sport "$SP" --hours "${IN_HOURS:-8}" || echo "::warning::$SP snapshot failed"
           done
       - name: Adjust projections for injuries / inactives (opt-in)
         # Off unless the repo variable ADJUSTED_PROJECTIONS is "1" (Settings -> Secrets and variables -> Actions -> Variables).
