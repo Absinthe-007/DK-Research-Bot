@@ -148,3 +148,11 @@ def test_usage_factor_ignores_missing_or_tiny_changes():
 
 def test_nba_gets_half_strength():
     assert scanner.USAGE_FACTOR_POWER["NBA"] == 0.5 and scanner.USAGE_FACTOR_POWER["NFL"] == 1.0
+
+
+def test_quarterbacks_do_not_absorb_vacated_carries_but_do_share_targets():
+    mine = [("rb1", "RB", 3, 18), ("rb2", "RB", 2, 7), ("qb", "QB", 0, 6), ("wr", "WR", 9, 1)]
+    carries = {m[0] for m in adj.usage_pool(mine, 3)}
+    targets = {m[0] for m in adj.usage_pool(mine, 2)}
+    assert carries == {"rb1", "rb2", "wr"}
+    assert targets == {"rb1", "rb2", "qb", "wr"}

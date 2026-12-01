@@ -45,9 +45,15 @@ NFL_TARGET_CAP, NFL_CARRY_CAP = 0.45, 0.70
 # model can't see, so only 70% of the extra share is passed through and the factor is capped at 1.4. Use compare_report
 # on graded games to decide whether to loosen them.
 NFL_ELASTICITY, NFL_MAX_FACTOR = 0.7, 1.4
+CARRY_EXCLUDED_POS = ("QB",)   # a QB's rushing doesn't grow when a RB is out, so QBs stay out of the carry pool
 MIN_SHARE = 0.02            # ignore NFL players with less than 2% of the team's targets / carries
 MIN_FACTOR_CHANGE = 0.01
 LIVE_STATUS = {"INACTIVE": "Out", "ACTIVE": "Active"}
+
+
+def usage_pool(mine: list[tuple], idx: int) -> list[tuple]:
+    """Players whose volume (targets idx=2, carries idx=3) is redistributed. Rows are (name_key, pos, targets, carries)."""
+    return [m for m in mine if not (idx == 3 and (m[1] or "").upper() in CARRY_EXCLUDED_POS)]
 
 
 def adjusted_enabled() -> bool:
@@ -200,11 +206,12 @@ async def _build_nfl(s, now: datetime, hours: float) -> list[dict]:
             mine = [(nk, pos, int(t), int(c)) for tm, nk, pos, t, c in usage if tm == team and (team, nk) in ids]
             statuses = {ids[(team, nk)]: (inj[ids[(team, nk)]], "injury_report") for nk, *_ in mine if ids[(team, nk)] in inj}
             for idx, stats, cap in ((2, NFL_TARGET_STATS, NFL_TARGET_CAP), (3, NFL_CARRY_STATS, NFL_CARRY_CAP)):
-                total = sum(m[idx] for m in mine)
+                pool = usage_pool(mine, idx)
+                total = sum(m[idx] for m in pool)
                 if total < 20:
                     continue
-                base = {ids[(team, m[0])]: m[idx] / total for m in mine if m[idx] / total >= MIN_SHARE}
-                groups = {ids[(team, m[0])]: m[1] for m in mine if ids[(team, m[0])] in base}
+                base = {ids[(team, m[0])]: m[idx] / total for m in pool if m[idx] / total >= MIN_SHARE}
+                groups = {ids[(team, m[0])]: m[1] for m in pool if ids[(team, m[0])] in base}
                 shifts = conditional_multipliers(base, {p: st[0] for p, st in statuses.items()}, groups=groups, cap=cap,
                                                  elasticity=NFL_ELASTICITY, hi=NFL_MAX_FACTOR)
                 out += build_rows(g["game_id"], "NFL", shifts, [r for r in stat_rows if r["player_id"] in base], stats, statuses, base)
@@ -223,6 +230,16 @@ async def build_adjusted(sport: str, hours: float | None = None) -> int:
             await s.execute(text("DELETE FROM adjusted_stat_projections WHERE sport = :sp AND game_id = ANY(:g)"),
                             {"sp": sport, "g": games})
         return await upsert(s, AdjustedStatProjection, rows, ["game_id", "player_id", "stat"])
+
+
+async def picks_usage_report(sport: str) -> list[dict]:
+    """Graded plays split by whether the usage factor moved the projection (>= 3%). Shows whether the layer helps picks."""
+    async with session_scope() as s:
+        rows = (await s.execute(text("""
+            SELECT (COALESCE(ABS(usage_factor - 1), 0) >= 0.03) AS usage_moved, COUNT(*) n,
+                   AVG(CASE WHEN result = 'win' THEN 1.0 ELSE 0.0 END) win_rate, SUM(profit_units) units
+            FROM picks WHERE sport = :sp AND result IN ('win', 'loss') GROUP BY 1 ORDER BY 1"""), {"sp": sport})).mappings().all()
+    return [dict(r) for r in rows]
 
 
 async def compare_report(sport: str) -> list[dict]:

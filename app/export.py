@@ -186,7 +186,7 @@ WHERE pk.result IN ('win','loss','push')
 LEANS_SQL = """
 SELECT pk.sport, g.id game_id, g.start_time, p.full_name player, p.team_abbr team,
        pk.market_key, pk.kind, pk.side, pk.line, pk.price, pk.first_price,
-       pk.model_prob, pk.edge, pk.proj_mean
+       pk.model_prob, pk.edge, pk.proj_mean, pk.usage_factor
 FROM picks pk JOIN players p ON p.id=pk.player_id JOIN games g ON g.id=pk.game_id
 WHERE pk.active AND pk.result IS NULL AND g.start_time > now() AND NOT g.completed
 ORDER BY pk.edge DESC LIMIT 60

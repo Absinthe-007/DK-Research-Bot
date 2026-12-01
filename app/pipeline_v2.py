@@ -163,6 +163,9 @@ async def adjust_report(sports=SPORTS) -> None:
         for r in rows:
             print(f"{sp} {r['stat']:<14} n={r['n']:<5} MAE original={r['mae_original']:.3f} adjusted={r['mae_adjusted']:.3f} "
                   f"improved={r['share_improved']:.0%}")
+        for r in await _safe(adj.picks_usage_report, sp) or []:
+            label = "usage moved" if r["usage_moved"] else "no usage change"
+            print(f"{sp} graded plays, {label:<16} n={r['n']:<5} win rate={float(r['win_rate']):.1%} units={float(r['units'] or 0):+.1f}")
 
 
 def write_output(key: str, value: str) -> None:
