@@ -113,3 +113,38 @@ def test_backup_back_gets_the_carries_when_the_starter_is_out_but_not_when_he_is
     active = adj.conditional_multipliers(base, {1: "Active"}, cap=adj.NFL_CARRY_CAP, elasticity=adj.NFL_ELASTICITY, hi=adj.NFL_MAX_FACTOR)
     assert out_case[2].factor > 1.2
     assert active[2].factor == 1.0
+
+
+# ---- scanner: flagged plays use the usage factor -------------------------------------------------------------
+import numpy as np
+
+from app.engine import scanner
+from app.engine.distributions import fit, prob_over_under
+from app.engine.projector import Projection
+
+
+def _proj(mean=4.0):
+    d = fit("negbin", mean, (1.6 * mean) ** 0.5)
+    return Projection(player_id=1, game_id=1, market_key="player_receptions", dist=d, mean=d.mean, std=d.std,
+                      sample_size=8, history=np.array([3, 4, 5, 4, 6, 3, 4, 5.0]), weights=np.ones(8), inputs={})
+
+
+def test_usage_factor_moves_the_mean_and_the_over_probability():
+    p = _proj()
+    over_before = prob_over_under(p.dist, 4.5)[0]
+    assert scanner.apply_usage_factor(p, 1.3)
+    assert p.mean == pytest.approx(4.0 * 1.3, rel=0.02)
+    assert prob_over_under(p.dist, 4.5)[0] > over_before + 0.05
+    assert p.inputs["usage_factor"] == 1.3 and any("USAGE UP" in f for f in p.flags)
+    assert p.probs(4.5)["over"] > over_before                      # the history blend follows the shifted mean too
+
+
+def test_usage_factor_ignores_missing_or_tiny_changes():
+    for f in (None, 0, 1.0, 1.005):
+        p = _proj()
+        assert not scanner.apply_usage_factor(p, f)
+        assert p.mean == pytest.approx(_proj().mean) and not p.flags
+
+
+def test_nba_gets_half_strength():
+    assert scanner.USAGE_FACTOR_POWER["NBA"] == 0.5 and scanner.USAGE_FACTOR_POWER["NFL"] == 1.0

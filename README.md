@@ -47,7 +47,7 @@ Backtest notes (105 NBA games, Nov 2026): longer half-lives for noisy stats, the
 
 * It runs at the end of every refresh and after each odds snapshot, and the dashboard shows the adjusted numbers (a ⬆ marker plus the original on hover). Kill switch: set the repo **variable** `ADJUSTED_PROJECTIONS` to `0`.
 * Players who can't play (Out, IR, PUP, Suspended) get no stat line. ESPN's injuries feed omits long-term IR players, so `app/ingestion/injuries.py` also reads each playing team's roster, where those players are still marked.
-* Judge it: `python -m app.pipeline_v2 adjust-report` (also run in `03_postgame_grade.yml`) compares original vs adjusted mean absolute error on graded rows. Check it after a few graded slates and loosen or tighten `NFL_ELASTICITY` / `NBA_ELASTICITY` in `adjust.py` accordingly. The NFL settings are conservative and untuned. The flagged-play probabilities (scanner) do not use the adjusted numbers yet.
+* Judge it: `python -m app.pipeline_v2 adjust-report` (also run in `03_postgame_grade.yml`) compares original vs adjusted mean absolute error on graded rows. Check it after a few graded slates and loosen or tighten `NFL_ELASTICITY` / `NBA_ELASTICITY` in `adjust.py` accordingly. The NFL settings are conservative and untuned. The scanner (flagged plays and over/under chances) uses the same factors: the projection is re-centred before it is blended with the DraftKings line. NBA gets the square root of the factor because the NBA projector already shifts usage for the single biggest absence.
 
 ## When it runs
 
