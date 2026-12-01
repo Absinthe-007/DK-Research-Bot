@@ -392,6 +392,14 @@ async def _attach_risk(s, sp: str, games: list[dict], inj: list[dict]) -> None:
         by_team.setdefault(i["team"], []).append(i)
     teams = {r["abbr"]: r["espn_id"] for r in (await s.execute(
         text("SELECT abbr, espn_id FROM teams WHERE sport=:sp"), {"sp": sp})).mappings().all()}
+    starters: dict[str, int] = {}
+    if sp == "NFL":                                   # starting QB = most pass attempts over the last 6 weeks
+        rows = (await s.execute(text(
+            "SELECT team_abbr t, player_id pid, SUM(pass_attempts) a FROM nfl_player_games "
+            "WHERE game_date > current_date - 45 GROUP BY team_abbr, player_id HAVING SUM(pass_attempts) > 0 "
+            "ORDER BY team_abbr, SUM(pass_attempts) DESC"))).mappings().all()
+        for r in rows:
+            starters.setdefault(r["t"], r["pid"])
     news_cache: dict[str, list[dict]] = {}
 
     async def news(abbr: str) -> list[dict]:
@@ -409,7 +417,7 @@ async def _attach_risk(s, sp: str, games: list[dict], inj: list[dict]) -> None:
         return news_cache[abbr]
 
     for g in games:
-        g["risk"] = game_risk(sp, g, by_team)
+        g["risk"] = game_risk(sp, g, by_team, starters)
         g["news"] = (await news(g["away"])) + (await news(g["home"]))
 
 

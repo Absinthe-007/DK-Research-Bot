@@ -18,10 +18,17 @@ def test_qb_questionable_is_medium():
     assert team_flags("NFL", [r("A Qb", "Questionable", "QB")])[0]["level"] == "med"
 
 
-def test_unit_needs_two():
-    assert team_flags("NFL", [r("T1", "Out", "OT")]) == []
-    f = team_flags("NFL", [r("T1", "Out", "OT"), r("G1", "Doubtful", "G")])
-    assert f and f[0]["text"].startswith("OL")
+def test_unit_needs_three():
+    assert team_flags("NFL", [r("T1", "Out", "OT"), r("G1", "Doubtful", "G")]) == []
+    f = team_flags("NFL", [r("T1", "Out", "OT"), r("G1", "Doubtful", "G"), r("C1", "Out", "C")])
+    assert f and f[0]["text"].startswith("OL") and f[0]["level"] == "med"
+
+
+def test_ir_and_backup_qb_ignored():
+    rows = [dict(r("Backup", "Out", "QB"), player_id=2), dict(r("Starter", "Questionable", "QB"), player_id=1),
+            r("a", "IR", "OT"), r("b", "IR", "OT"), r("c", "IR", "OT")]
+    f = team_flags("NFL", rows, starter_id=1)
+    assert len(f) == 1 and "Starter" in f[0]["text"] and f[0]["level"] == "med"
 
 
 def test_nba_two_out():
