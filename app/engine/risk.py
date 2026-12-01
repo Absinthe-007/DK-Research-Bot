@@ -9,7 +9,8 @@ from __future__ import annotations
 import re
 from datetime import datetime, timedelta, timezone
 
-OUT = ("Out", "IR", "PUP", "Suspended")
+# IR/PUP are long-term and already in the lines and recent form; only this-week designations count as news
+OUT = ("Out", "Suspended")
 DOUBT = ("Doubtful",)
 QUEST = ("Questionable", "Day-To-Day")
 
@@ -39,23 +40,24 @@ def _unit(pos: str | None) -> str | None:
     return None
 
 
-def team_flags(sport: str, rows: list[dict]) -> list[dict]:
-    """rows: injury rows of ONE team ({player, status, pos}). Returns [{level, text}] with level high|med|low."""
+def team_flags(sport: str, rows: list[dict], starter_id: int | None = None) -> list[dict]:
+    """rows: injury rows of ONE team ({player, status, pos}). Returns [{level, text}] with level high|med|low.
+    starter_id: the team's starting QB (most recent pass attempts); backups on the report are ignored."""
     out = [r for r in rows if r["status"] in OUT]
     doubt = [r for r in rows if r["status"] in DOUBT]
     quest = [r for r in rows if r["status"] in QUEST]
     flags: list[dict] = []
     if sport == "NFL":
         for r in out + doubt + quest:
-            if _unit(r.get("pos")) == "QB":
+            if _unit(r.get("pos")) == "QB" and (starter_id is None or r.get("player_id") == starter_id):
                 lvl = "high" if r["status"] in OUT + DOUBT else "med"
                 word = "OUT" if r["status"] in OUT else r["status"].upper()
                 flags.append({"level": lvl, "text": f"QB {r['player']} {word}" + (" - backup starts" if lvl == "high" else " - watch practice reports")})
         for unit in UNITS:
             names = [r["player"] for r in out + doubt if _unit(r.get("pos")) == unit]
-            need = 2
+            need = 3
             if len(names) >= need:
-                flags.append({"level": "high" if len(names) >= 3 else "med",
+                flags.append({"level": "high" if len(names) >= 5 else "med",
                               "text": f"{unit}: {len(names)} out/doubtful ({', '.join(names[:3])}{'…' if len(names) > 3 else ''})"})
     else:
         names = [r["player"] for r in out + doubt]
@@ -67,10 +69,10 @@ def team_flags(sport: str, rows: list[dict]) -> list[dict]:
     return flags
 
 
-def game_risk(sport: str, game: dict, inj_by_team: dict[str, list[dict]]) -> dict:
+def game_risk(sport: str, game: dict, inj_by_team: dict[str, list[dict]], starters: dict[str, int] | None = None) -> dict:
     sides = []
     for t in (game["away"], game["home"]):
-        fl = team_flags(sport, inj_by_team.get(t, []))
+        fl = team_flags(sport, inj_by_team.get(t, []), (starters or {}).get(t))
         sides.append({"team": t, "flags": fl})
     rank = {"high": 2, "med": 1, "low": 0}
     top = max([rank[f["level"]] for s in sides for f in s["flags"]] or [-1])
