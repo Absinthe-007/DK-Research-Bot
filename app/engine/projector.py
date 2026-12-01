@@ -243,7 +243,8 @@ async def _nba(s: AsyncSession, ctx: dict, player_id: int, expr: str, family: st
 
     wwf_rate, wwf_min, usage_note, mate_games = await _nba_usage_shift(s, ctx, player_id, col)
     u_fac = 1.0
-    if usage_note:
+    from app.engine.adjust import adjusted_enabled   # same switch as the adjustment layer: teammates-out boosts are off by default
+    if usage_note and adjusted_enabled():
         # Avoid double counting: if recent games were ALREADY played without the teammate, the
         # EWMA baseline has partly absorbed the shift.
         w_hist = B.ewm_weights(len(hist))
