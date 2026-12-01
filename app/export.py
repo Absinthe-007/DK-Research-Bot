@@ -14,6 +14,9 @@ from pathlib import Path
 from sqlalchemy import text
 
 from app.db.base import session_scope
+from app.db.reference import ESPN_PATH
+from app.engine.risk import game_risk, pick_news
+from app.ingestion.http import http
 from app.engine.calibration import DEFAULT_SHRINK, apply_shrink, fit_shrink
 from app.engine.odds_math import devig_shin, implied_prob
 from app.engine.record import breakdown
@@ -58,7 +61,8 @@ WHERE sp.sport=:sp AND g.start_time > now() - interval '4 hours' AND NOT g.compl
 """
 
 INJ_SQL = """
-SELECT player_id, player, team, status, injury, comment, return_date FROM (
+SELECT latest.player_id, latest.player, latest.team, latest.status, latest.injury, latest.comment, latest.return_date,
+       pl.position pos FROM (
   SELECT DISTINCT ON (COALESCE(player_id::text, player_name_raw))
          player_id, player_name_raw player, team_abbr team,
          status, injury, comment, return_date
@@ -66,7 +70,8 @@ SELECT player_id, player, team, status, injury, comment, return_date FROM (
   WHERE sport=:sp AND captured_at > now() - interval '36 hours'
   ORDER BY COALESCE(player_id::text, player_name_raw), captured_at DESC
 ) latest
-WHERE status IN ('Out','Doubtful','Questionable','Day-To-Day','IR','PUP','Suspended')
+LEFT JOIN players pl ON pl.id = latest.player_id
+WHERE latest.status IN ('Out','Doubtful','Questionable','Day-To-Day','IR','PUP','Suspended')
 """
 
 # Players who cannot play never get a stat line, even if an older projection row is still in the table.
@@ -380,6 +385,34 @@ async def build_playerlogs(s) -> dict:
     return out
 
 
+async def _attach_risk(s, sp: str, games: list[dict], inj: list[dict]) -> None:
+    """Adds g['risk'] (injury-driven flags + upset watch) and g['news'] (recent ESPN headlines) to every upcoming game."""
+    by_team: dict[str, list[dict]] = {}
+    for i in inj:
+        by_team.setdefault(i["team"], []).append(i)
+    teams = {r["abbr"]: r["espn_id"] for r in (await s.execute(
+        text("SELECT abbr, espn_id FROM teams WHERE sport=:sp"), {"sp": sp})).mappings().all()}
+    news_cache: dict[str, list[dict]] = {}
+
+    async def news(abbr: str) -> list[dict]:
+        if abbr not in news_cache:
+            news_cache[abbr] = []
+            tid = teams.get(abbr)
+            if tid:
+                try:
+                    body, _ = await http().get(
+                        f"https://site.api.espn.com/apis/site/v2/sports/{ESPN_PATH[sp]}/news",
+                        params={"team": tid, "limit": 25}, cache_ttl=900)
+                    news_cache[abbr] = pick_news(body.get("articles", []), abbr)
+                except Exception as e:
+                    log.info("news fetch failed for %s: %s", abbr, e)
+        return news_cache[abbr]
+
+    for g in games:
+        g["risk"] = game_risk(sp, g, by_team)
+        g["news"] = (await news(g["away"])) + (await news(g["home"]))
+
+
 async def export() -> Path:
     OUT.mkdir(parents=True, exist_ok=True)
     board: dict = {"generated_at": datetime.now(timezone.utc).isoformat(), "sports": {}}
@@ -419,6 +452,10 @@ async def export() -> Path:
                     g["win"] = win_info(g["lines"])
             except Exception as e:                     # odds are a bonus: never block the board
                 log.warning("game lines skipped: %s", e)
+            try:
+                await _attach_risk(s, sp, games, inj)
+            except Exception as e:                     # risk flags and news are a bonus: never block the board
+                log.warning("risk/news skipped for %s: %s", sp, e)
 
             lines: dict[tuple, dict] = {}
             try:
