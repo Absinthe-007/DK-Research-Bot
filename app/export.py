@@ -43,24 +43,34 @@ ORDER BY g.start_time
 """
 
 PROJ_SQL = """
-SELECT sp.game_id, sp.player_id, sp.stat, sp.mean, sp.lo, sp.hi,
+SELECT sp.game_id, sp.player_id, sp.stat,
+       sp.mean * COALESCE(adj.factor, 1) AS mean,
+       sp.lo * COALESCE(adj.factor, 1) AS lo, sp.hi * COALESCE(adj.factor, 1) AS hi,
+       sp.mean AS orig_mean, adj.factor AS adj_factor, adj.p_active AS adj_p_active,
        sp.anchored, sp.last5, sp.season_avg, sp.sample,
        p.full_name, p.position, p.team_abbr, p.headshot
 FROM stat_projections sp
+LEFT JOIN adjusted_stat_projections adj
+       ON adj.game_id=sp.game_id AND adj.player_id=sp.player_id AND adj.stat=sp.stat
 JOIN players p ON p.id=sp.player_id
 JOIN games g ON g.id=sp.game_id
 WHERE sp.sport=:sp AND g.start_time > now() - interval '4 hours' AND NOT g.completed
 """
 
 INJ_SQL = """
-SELECT DISTINCT ON (COALESCE(player_id::text, player_name_raw))
-       player_id, player_name_raw player, team_abbr team,
-       status, injury, comment, return_date
-FROM injury_reports
-WHERE sport=:sp AND captured_at > now() - interval '36 hours'
-  AND status IN ('Out','Doubtful','Questionable','Day-To-Day','IR','PUP','Suspended')
-ORDER BY COALESCE(player_id::text, player_name_raw), captured_at DESC
+SELECT player_id, player, team, status, injury, comment, return_date FROM (
+  SELECT DISTINCT ON (COALESCE(player_id::text, player_name_raw))
+         player_id, player_name_raw player, team_abbr team,
+         status, injury, comment, return_date
+  FROM injury_reports
+  WHERE sport=:sp AND captured_at > now() - interval '36 hours'
+  ORDER BY COALESCE(player_id::text, player_name_raw), captured_at DESC
+) latest
+WHERE status IN ('Out','Doubtful','Questionable','Day-To-Day','IR','PUP','Suspended')
 """
+
+# Players who cannot play never get a stat line, even if an older projection row is still in the table.
+UNAVAILABLE = ("Out", "IR", "PUP", "Suspended")
 
 ACC_SQL = """
 SELECT stat, COUNT(actual) n, COUNT(*) listed,
@@ -425,6 +435,8 @@ async def export() -> Path:
 
             for r in (await s.execute(text(PROJ_SQL), {"sp": sp})).mappings().all():
                 key = (r["game_id"], r["player_id"])
+                if (status.get(r["player_id"]) or {}).get("status") in UNAVAILABLE:
+                    continue
                 if key not in players:
                     st = status.get(r["player_id"])
                     players[key] = dict(
@@ -433,7 +445,9 @@ async def export() -> Path:
                         n=r["sample"], status=st and st["status"], injury=st and st["injury"], s={},
                     )
                 players[key]["s"][r["stat"]] = [
-                    r["mean"], r["lo"], r["hi"], int(bool(r["anchored"])), r["last5"], r["season_avg"]
+                    r["mean"], r["lo"], r["hi"], int(bool(r["anchored"])), r["last5"], r["season_avg"],
+                    # 7th slot: the unadjusted mean, only when injuries to teammates moved this number by 3% or more
+                    r["orig_mean"] if r["adj_factor"] is not None and abs(r["adj_factor"] - 1.0) >= 0.03 else None,
                 ]
             for key, ln in lines.items():
                 if key in players:

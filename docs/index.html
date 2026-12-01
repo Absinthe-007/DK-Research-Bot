@@ -307,15 +307,16 @@ $("#theme").onclick = () => {
 function cell(p, st) {
   const v = p.s[st];
   if (!v) return `<td>–</td>`;
-  const [mean, lo, hi, anch] = v, S = BOARD.sports[SPORT], ln = p.ln && p.ln[st];
+  const [mean, lo, hi, anch, , , orig] = v, S = BOARD.sports[SPORT], ln = p.ln && p.ln[st];
+  const bump = orig != null && orig > 0 && st !== "td_prob" ? (mean > orig ? "up" : "down") : "";
   let sub;
   if (st === "td_prob") sub = "";
   else if (ln && MODE === "line") {
     const d = mean - ln.l, ar = Math.abs(d) < Math.max(0.25, ln.l * 0.03) ? "" : d > 0 ? `<span class="ar pos">▲</span>` : `<span class="ar neg">▼</span>`;
     sub = `<span class="sub dk">DK ${fmtR(ln.l)}${ar}</span>`;
   } else sub = `<span class="sub">${fmtR(lo)}–${fmtR(hi)}</span>`;
-  const tip = `${S.labels[st]}: projected ${fmt(mean, st)}${st === "td_prob" ? "" : `, likely ${fmt(lo, st)}–${fmt(hi, st)}`}${ln ? `, DraftKings line ${ln.l} (over ${price(ln.o)} / under ${price(ln.u)})` : ""}`;
-  return `<td title="${esc(tip)}"><span class="v">${fmt(mean, st)}</span>${anch ? '<span class="anch">●</span>' : ""}${sub}</td>`;
+  const tip = `${S.labels[st]}: projected ${fmt(mean, st)}${st === "td_prob" ? "" : `, likely ${fmt(lo, st)}–${fmt(hi, st)}`}${ln ? `, DraftKings line ${ln.l} (over ${price(ln.o)} / under ${price(ln.u)})` : ""}${bump ? `. Adjusted for teammates who are out (was ${fmt(orig, st)})` : ""}`;
+  return `<td title="${esc(tip)}"><span class="v">${fmt(mean, st)}</span>${bump ? `<span class="ar ${bump === "up" ? "pos" : "neg"}" title="Teammate out: usage ${bump === "up" ? "up" : "down"} (was ${esc(fmt(orig, st))})">${bump === "up" ? "⬆" : "⬇"}</span>` : ""}${anch ? '<span class="anch">●</span>' : ""}${sub}</td>`;
 }
 
 function detailRow(p, cols) {

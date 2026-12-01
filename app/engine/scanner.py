@@ -22,6 +22,7 @@ from app.engine.ev import screen
 from app.engine.kelly import BetCandidate, allocate
 from app.engine import odds_math
 from app.engine.projector import MODEL_VERSION, project
+from app.engine.statboard import NBA_STATS, NFL_STATS
 from app.ingestion.common import tracked
 
 log = logging.getLogger(__name__)
@@ -34,6 +35,42 @@ SELECT * FROM current_props
 WHERE sport=:sport AND start_time > now()
 ORDER BY game_id, player_id, market_key, kind, line
 """
+
+
+# NBA's projector already shifts usage for the single biggest absence (with/without splits), so only half of the
+# adjustment layer's factor (square root) is applied there to avoid double counting. NFL's projector has no such shift.
+USAGE_FACTOR_POWER = {"NBA": 0.5, "NFL": 1.0}
+USAGE_MIN_CHANGE = 0.01
+
+
+async def _usage_factors(s, sport: str) -> dict[tuple, float]:
+    """(game_id, player_id, market_key) -> multiplier from the injury/inactives adjustment layer (empty if it is off
+    or has not run). Only markets that map to an adjusted stat appear."""
+    from app.engine.adjust import adjusted_enabled
+    if not adjusted_enabled():
+        return {}
+    stat_to_market = {k: v[2] for k, v in (NBA_STATS if sport == "NBA" else NFL_STATS).items() if v[2]}
+    try:
+        rows = (await s.execute(text(
+            "SELECT game_id, player_id, stat, factor FROM adjusted_stat_projections WHERE sport=:sp"), {"sp": sport})).all()
+    except Exception as e:                          # table missing on a very old database: just skip
+        log.warning("usage factors skipped: %s", e)
+        return {}
+    pw = USAGE_FACTOR_POWER.get(sport, 1.0)
+    return {(g, p, stat_to_market[st]): float(f) ** pw for g, p, st, f in rows
+            if st in stat_to_market and f is not None and f > 0}
+
+
+def apply_usage_factor(proj, factor: float | None) -> bool:
+    """Scale a projection's mean by the usage factor, keeping its distribution shape. Returns True if applied."""
+    if not factor or abs(factor - 1.0) < USAGE_MIN_CHANGE or proj.mean <= 0:
+        return False
+    before = proj.mean
+    proj.dist = refit_at_mean(proj.dist, before * factor)
+    proj.mean, proj.std = proj.dist.mean, proj.dist.std
+    proj.inputs.update(usage_factor=round(factor, 4), mean_before_usage=before)
+    proj.flags.append(f"USAGE {'UP' if factor > 1 else 'DOWN'} x{factor:.2f}: teammates out ({before:.1f} -> {proj.mean:.1f})")
+    return True
 
 
 def jsonable(d):
@@ -77,6 +114,7 @@ async def scan(sport: str) -> int:
             by_player[(gid, pid, mkey)].append((kind, line, sides))
 
         # ---- pass 1: model projection + market-implied mean for every player/market
+        usage = await _usage_factors(s, sport)
         proj_cache: dict[tuple, object] = {}
         anchors: dict[tuple, tuple] = {}
         for ck, entries in by_player.items():
@@ -86,6 +124,7 @@ async def scan(sport: str) -> int:
                 log.debug("skip %s: %s", ck, e)
                 proj_cache[ck] = None
                 continue
+            apply_usage_factor(proj, usage.get(ck))      # teammates out -> more minutes / targets / carries
             proj_cache[ck] = proj
             # main two-way line = the pair priced closest to 50/50 (estimated prices count: the LINE is still DK's)
             pairs = [(line, sides) for kind, line, sides in entries if kind == "ou" and "Over" in sides and "Under" in sides]

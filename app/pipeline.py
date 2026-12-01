@@ -64,8 +64,14 @@ async def refresh(sport: str) -> None:
         budget = oddsapi.Budget(get_settings().odds_api_max_credits_per_run, get_settings().odds_api_min_remaining)
         await _safe(oddsapi.sync_game_lines, sport, budget=budget)
         await _safe(oddsapi.sync_props, sport, hours_ahead=30 if sport == "NBA" else 80, budget=budget)
+    from app.engine import adjust
+    use_adjust = adjust.adjusted_enabled()   # teammates' minutes / targets / carries when someone is out (kill switch: ADJUSTED_PROJECTIONS=0)
+    if use_adjust:                           # fresh injury statuses -> factors, so the scan below prices the flagged plays with them
+        await _safe(adjust.build_adjusted, sport)
     await _safe(scan, sport)          # market anchors (prices are used internally only)
     await _safe(statboard.build, sport)  # expected box-score line for every player
+    if use_adjust:                       # factors for the rebuilt stat board
+        await _safe(adjust.build_adjusted, sport)
 
     state = planner.load_state()
     state[f"last_refresh_{sport}"] = datetime.now(timezone.utc).isoformat()

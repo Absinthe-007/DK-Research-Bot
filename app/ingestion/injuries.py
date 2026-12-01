@@ -11,6 +11,8 @@ import re
 
 from bs4 import BeautifulSoup
 
+from sqlalchemy import text
+
 from app.db.base import session_scope
 from app.db.models import InjuryReport
 from app.db.reference import ESPN_PATH
@@ -50,6 +52,64 @@ async def _from_api(sport: str) -> list[dict]:
     return [o for o in out if o["name"]]
 
 
+# Statuses that take a player off the field. Roster entries with these are trusted over silence in the injuries feed.
+UNAVAILABLE = ("Out", "IR", "PUP", "Suspended", "Doubtful")
+
+
+def parse_roster_injuries(body: dict, team_abbr: str | None) -> list[dict]:
+    """Injury entries embedded in an ESPN team roster (`athlete.injuries[].status`).
+
+    ESPN's league-wide injuries feed drops long-term injured-reserve players (and so anyone sidelined for weeks),
+    but the roster still carries them, e.g. Puka Nacua: roster says "Injured Reserve", injuries feed says nothing.
+    Only unavailable statuses are returned; "Questionable"-type notes already come through the main feed."""
+    out = []
+    for grp in body.get("athletes", []):
+        for a in (grp.get("items") if isinstance(grp, dict) and "items" in grp else [grp]):
+            if not isinstance(a, dict):
+                continue
+            for inj in a.get("injuries") or []:
+                status = normalize_status(inj.get("status"))
+                if status not in UNAVAILABLE:
+                    continue
+                out.append(dict(espn_id=str(a.get("id")) if a.get("id") is not None else None,
+                                name=a.get("displayName") or a.get("fullName"), team=team_abbr, status=status,
+                                injury=None, comment=None, return_date=None, reported_at=ts(inj.get("date"))))
+                break
+    return [o for o in out if o["name"]]
+
+
+async def _from_rosters(sport: str, teams: list[tuple[str, str]]) -> list[dict]:
+    """(espn_id, abbr) pairs -> unavailable players found on those rosters. A failed team is skipped, never fatal."""
+    out: list[dict] = []
+    for espn_id, abbr in teams:
+        try:
+            body, _ = await http().get(
+                f"https://site.api.espn.com/apis/site/v2/sports/{ESPN_PATH[sport]}/teams/{espn_id}/roster", cache_ttl=900)
+        except Exception as e:
+            log.warning("roster injuries %s failed: %s", abbr, e)
+            continue
+        out += parse_roster_injuries(body, abbr)
+    return out
+
+
+def merge_injuries(primary: list[dict], extra: list[dict]) -> list[dict]:
+    """Primary feed wins; roster-only players are appended. Matched on ESPN id, then on lower-cased name."""
+    have_id = {i["espn_id"] for i in primary if i.get("espn_id")}
+    have_name = {(i["name"] or "").strip().lower() for i in primary}
+    return primary + [e for e in extra if e.get("espn_id") not in have_id and (e["name"] or "").strip().lower() not in have_name]
+
+
+async def _active_teams(s, sport: str) -> list[tuple[str, str]]:
+    """Teams with a game in the next 8 days (keeps the extra requests to ~2 per game). Falls back to every team."""
+    rows = (await s.execute(text("""
+        SELECT DISTINCT t.espn_id, t.abbr FROM games g JOIN teams t ON t.id IN (g.home_team_id, g.away_team_id)
+        WHERE g.sport = :sp AND NOT g.completed AND g.start_time > now() - interval '4 hours'
+          AND g.start_time < now() + interval '8 days'"""), {"sp": sport})).all()
+    if not rows:
+        rows = (await s.execute(text("SELECT espn_id, abbr FROM teams WHERE sport = :sp"), {"sp": sport})).all()
+    return [(r[0], r[1]) for r in rows]
+
+
 async def _from_html(sport: str) -> list[dict]:
     html, _ = await http().get(HTML[sport], as_text=True, cache_ttl=300)
     soup = BeautifulSoup(html, "lxml")
@@ -80,6 +140,16 @@ async def sync_injuries(sport: str) -> int:
     except Exception as e:
         log.warning("ESPN injury API failed (%s); falling back to HTML", e)
         items, source = await _from_html(sport), "espn_html"
+    try:
+        async with session_scope() as s:
+            teams = await _active_teams(s, sport)
+        extra = await _from_rosters(sport, teams)
+        merged = merge_injuries(items, extra)
+        if len(merged) > len(items):
+            log.info("%s: %d unavailable players found only on rosters (not in the injuries feed)", sport, len(merged) - len(items))
+        items = merged
+    except Exception as e:                       # the roster pass is a bonus: never block the main feed
+        log.warning("roster injury supplement skipped: %s", e)
     async with session_scope() as s:
         by_id = await player_ids_by_espn(s, sport)
         by_name = await player_index(s, sport)

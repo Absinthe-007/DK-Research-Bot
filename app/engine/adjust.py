@@ -13,7 +13,7 @@ Rules that keep the original projections intact:
 
 What the original stat board already does (so this doesn't double count): it drops Out players and applies a
 per-minute usage shift for the single biggest absence. It does not give teammates extra minutes and it does not
-shift NFL target/carry share, which is what this layer adds. Gate: set ADJUSTED_PROJECTIONS=1 (CLI skips otherwise).
+shift NFL target/carry share, which is what this layer adds. Kill switch: ADJUSTED_PROJECTIONS=0 (the layer is on by default).
 """
 from __future__ import annotations
 
@@ -51,7 +51,8 @@ LIVE_STATUS = {"INACTIVE": "Out", "ACTIVE": "Active"}
 
 
 def adjusted_enabled() -> bool:
-    return os.environ.get("ADJUSTED_PROJECTIONS", "").strip().lower() in ("1", "true", "yes", "on")
+    """On by default. Set ADJUSTED_PROJECTIONS to 0 / false / off to switch the whole layer off."""
+    return os.environ.get("ADJUSTED_PROJECTIONS", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
 # ------------------------------------------------------------------ pure core
