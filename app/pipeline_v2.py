@@ -94,7 +94,9 @@ async def ingest(sports=SPORTS) -> None:
     cfg = get_settings()
     budget = Budget(cfg.odds_api_max_credits_per_run, cfg.odds_api_min_remaining)
     for sp in sports:                                   # morning snapshot = the "open" for most lines
-        await _safe(market_feed.snapshot, sp, budget=budget)
+        # Kalshi/Polymarket only (free): the Odds API is polled by the game-gated 02 snapshot, so skipping it here
+        # saves ~6 credits a day (~185/month) without losing lines.
+        await _safe(market_feed.snapshot, sp, use_odds_api=False, budget=budget)
 
 
 async def odds(sports=SPORTS, hours: float = 6.0, gate: bool = True) -> None:
