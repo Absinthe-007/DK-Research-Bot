@@ -240,6 +240,7 @@ footer .rg{margin-top:6px}
 
   <div class="sec"><h2>Where the model disagrees with DraftKings</h2><span class="hint">Today's biggest differences</span></div>
   <p class="note" id="leansnote"></p>
+  <label class="note" style="display:block;margin:4px 0"><input type="checkbox" id="usageOnly"> Only plays moved by teammates being out (⬆/⬇ column)</label>
   <div class="tablewrap"><table class="t" id="leans"></table></div>
 
   <div class="sec"><h2>Track record</h2><span class="hint">Every pick the model made, checked against what actually happened</span></div>
@@ -457,13 +458,16 @@ function breakdownSection() {
 
 /* ---------- picks tables ---------- */
 const pickLabel = r => `${MARKET[r.market_key] || r.market_key}`;
+document.addEventListener("change", e => { if (e.target && e.target.id === "usageOnly") leansTable(); });
 function leansTable() {
-  const rows = ((BOARD.record || {}).leans || []).filter(r => r.sport === SPORT);
+  const usageOnly = $("#usageOnly") && $("#usageOnly").checked;
+  const moved = r => r.usage_factor != null && Math.abs(r.usage_factor - 1) >= 0.03;
+  const rows = ((BOARD.record || {}).leans || []).filter(r => r.sport === SPORT && (!usageOnly || moved(r)));
   $("#leansnote").innerHTML = `The picks where the model disagrees most with DraftKings, biggest first. Treat them as <b>ideas to look into, not advice</b>: so far, these picks have not beaten the sportsbook's built-in fee (see the track record below). Chances and edges here are <b>adjusted down</b> for the model's past over-confidence${(BOARD.record||{}).shrink ? ` (only about ${Math.round(BOARD.record.shrink*100)}% of its claimed gap has shown up in results)` : ""}.`;
-  $("#leans").innerHTML = `<tr><th>Player</th><th>Stat</th><th title="Over or Under the DraftKings number">Pick</th><th title="The price of the bet. Hover over a number to see it in dollars.">Odds</th><th title="How likely the model thinks this pick is to win">Model's chance</th><th title="How much higher the model's chance is than the odds imply">Edge</th><th title="The model's guess for the stat">Projection</th></tr>` +
+  $("#leans").innerHTML = `<tr><th>Player</th><th>Stat</th><th title="Over or Under the DraftKings number">Pick</th><th title="The price of the bet. Hover over a number to see it in dollars.">Odds</th><th title="How likely the model thinks this pick is to win">Model's chance</th><th title="How much higher the model's chance is than the odds imply">Edge</th><th title="The model's guess for the stat">Projection</th><th title="Projection moved because teammates are out (more or fewer minutes, targets or carries)">Usage</th></tr>` +
     (rows.map(r => `<tr><td>${esc(r.player)} <small style="color:var(--muted)">${esc(r.team)}</small></td><td>${esc(pickLabel(r))}${r.kind === "alt" ? " <small style='color:var(--muted)'>(alt)</small>" : ""}</td>
-      <td><span class="pill ${r.side === "Over" ? "o" : "u"}" title="${SIDE_TIP(r.side)}">${esc(r.side)}</span> ${esc(r.line)}</td><td>${priceTip(r.price)}</td><td>${pct(r.model_prob)}</td><td>+${(r.edge * 100).toFixed(1)}%</td><td>${fmt(r.proj_mean)}</td></tr>`).join("") ||
-      `<tr><td colspan="7" style="color:var(--muted);text-align:left">No picks right now. They show up once DraftKings posts lines before a game.</td></tr>`);
+      <td><span class="pill ${r.side === "Over" ? "o" : "u"}" title="${SIDE_TIP(r.side)}">${esc(r.side)}</span> ${esc(r.line)}</td><td>${priceTip(r.price)}</td><td>${pct(r.model_prob)}</td><td>+${(r.edge * 100).toFixed(1)}%</td><td>${fmt(r.proj_mean)}</td><td>${moved(r) ? `<span class="ar ${r.usage_factor > 1 ? "pos" : "neg"}" title="Teammates out: projection scaled x${r.usage_factor.toFixed(2)}">${r.usage_factor > 1 ? "⬆" : "⬇"} x${r.usage_factor.toFixed(2)}</span>` : ""}</td></tr>`).join("") ||
+      `<tr><td colspan="8" style="color:var(--muted);text-align:left">No picks right now. They show up once DraftKings posts lines before a game.</td></tr>`);
 }
 function recordTable() {
   const rows = ((BOARD.record || {}).recent || []).filter(r => r.sport === SPORT);

@@ -284,6 +284,7 @@ class Pick(Base):
     edge: Mapped[float] = mapped_column(Float)
     stake_pct: Mapped[float] = mapped_column(Float)
     proj_mean: Mapped[float] = mapped_column(Float)
+    usage_factor: Mapped[float | None] = mapped_column(Float)               # injury usage multiplier applied to the projection, if any
     active: Mapped[bool] = mapped_column(Boolean, server_default=TRUE)      # still flagged at last pre-game scan
     first_flagged_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

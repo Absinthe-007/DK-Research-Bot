@@ -285,12 +285,13 @@ async def scan(sport: str) -> int:
         for i, (p, row, kind, r) in enumerate(flagged):
             await s.execute(text("""
                 INSERT INTO picks (sport, game_id, player_id, market_key, kind, side, line, price, first_price,
-                                   model_prob, edge, stake_pct, proj_mean, active, first_flagged_at, last_seen_at)
-                VALUES (:sp,:g,:p,:m,:k,:sd,:l,:pr,:pr,:mp,:e,:st,:pm,true,:now,:now)
+                                   model_prob, edge, stake_pct, proj_mean, usage_factor, active, first_flagged_at, last_seen_at)
+                VALUES (:sp,:g,:p,:m,:k,:sd,:l,:pr,:pr,:mp,:e,:st,:pm,:uf,true,:now,:now)
                 ON CONFLICT (game_id, player_id, market_key, kind, side, line) DO UPDATE SET
                   price=EXCLUDED.price, model_prob=EXCLUDED.model_prob, edge=EXCLUDED.edge, stake_pct=EXCLUDED.stake_pct,
-                  proj_mean=EXCLUDED.proj_mean, active=true, last_seen_at=EXCLUDED.last_seen_at"""),
+                  proj_mean=EXCLUDED.proj_mean, usage_factor=EXCLUDED.usage_factor, active=true,
+                  last_seen_at=EXCLUDED.last_seen_at"""),
                 dict(sp=sport, g=p.game_id, p=p.player_id, m=p.market_key, k=kind, sd=r.side, l=r.line, pr=r.price,
-                     mp=r.model_prob, e=r.edge, st=sizing[str(i)]["stake_pct"], pm=p.mean, now=now))
+                     mp=r.model_prob, e=r.edge, st=sizing[str(i)]["stake_pct"], pm=p.mean, uf=p.inputs.get("usage_factor"), now=now))
         log.info("%s scan: %d markets, %d flagged", sport, len(markets), len(flagged))
         return len(flagged)
