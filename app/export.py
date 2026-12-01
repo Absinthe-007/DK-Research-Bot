@@ -280,9 +280,13 @@ SELECT g.start_time d, g.season s, g.season_type st, ht.abbr h, at.abbr a,
        g.home_score hs, g.away_score as_, g.neutral_site n
 FROM games g JOIN teams ht ON ht.id=g.home_team_id JOIN teams at ON at.id=g.away_team_id
 WHERE g.sport=:sp AND g.completed AND g.home_score IS NOT NULL AND g.away_score IS NOT NULL
-  AND g.season_type IN (2,3) AND g.start_time > now() - interval '800 days'
+  AND g.season_type IN (2,3) AND g.start_time > now() - make_interval(days => :days)
 ORDER BY g.start_time DESC
 """
+
+# How far back finished games are kept for team records and meetings. NFL teams meet about once every season or two,
+# so it keeps roughly four seasons; NBA teams meet several times a season, so two are plenty.
+RESULTS_DAYS = {"NBA": 800, "NFL": 1300}
 
 
 def _market_to_stat(defs: dict) -> dict:
@@ -559,7 +563,7 @@ async def export() -> Path:
 
         try:
             for sp in ("NBA", "NFL"):
-                rows = [dict(r) for r in (await s.execute(text(RESULTS_SQL), {"sp": sp})).mappings().all()]
+                rows = [dict(r) for r in (await s.execute(text(RESULTS_SQL), {"sp": sp, "days": RESULTS_DAYS.get(sp, 800)})).mappings().all()]
                 board["sports"][sp]["results"] = jsonable(rows)
         except Exception as e:                         # team history is a bonus: never block the board
             log.warning("team results skipped: %s", e)

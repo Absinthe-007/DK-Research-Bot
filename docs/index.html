@@ -121,6 +121,14 @@ button{font:inherit;color:inherit;cursor:pointer}
 
 /* ---------- game blocks ---------- */
 .game{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);margin:14px 0;overflow:hidden}
+.form{border-bottom:1px solid var(--line);background:var(--panel)}
+.form>summary{cursor:pointer;padding:9px 16px;font:700 12px var(--head);letter-spacing:.12em;text-transform:uppercase;color:var(--muted);list-style:none}
+.form>summary::-webkit-details-marker{display:none}
+.form>summary::before{content:"▸ "}.form[open]>summary::before{content:"▾ "}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 22px;padding:2px 16px 12px}
+.fgrid h5{margin:6px 0 4px;font:800 13px var(--head);letter-spacing:.08em;text-transform:uppercase}
+.frow{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:2px 0;border-bottom:1px dashed color-mix(in srgb,var(--line) 60%,transparent)}
+.frow small{color:var(--muted)}
 .ghead{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:12px 16px;background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 14%,var(--panel2)),var(--panel2) 60%);border-bottom:1px solid var(--line)}
 .ghead .vs{display:flex;align-items:center;gap:10px;font:800 21px var(--head);letter-spacing:.05em;text-transform:uppercase}
 .ghead .vs .lg{width:30px;height:30px}.ghead .vs i{font-style:normal;color:var(--muted);font-size:14px}
@@ -361,6 +369,28 @@ function teamBlock(team, name, players) {
   return html + `</div>`;
 }
 
+/* ---------- last 5 games + last meetings on each game card ---------- */
+function formBlock(g) {
+  const R = (BOARD.sports[SPORT] || {}).results || [];            // finished games, newest first
+  const dm = iso => when(iso, {month: "short", day: "numeric"}), dy = iso => when(iso, {month: "short", day: "numeric", year: "numeric"});
+  const last5 = T => R.filter(r => r.h === T || r.a === T).slice(0, 5).map(r => {
+    const home = r.h === T, pf = home ? r.hs : r.as_, pa = home ? r.as_ : r.hs;
+    return {d: r.d, opp: home ? r.a : r.h, home, n: r.n, pf, pa, w: pf > pa, t: pf === pa};
+  });
+  const rows = L => L.map(x => `<div class="frow"><span>${dm(x.d)} <small>${x.n ? "neutral" : x.home ? "vs" : "@"}</small> ${esc(x.opp)}</span>
+    <span class="${x.t ? "" : x.w ? "pos" : "neg"}"><b>${x.t ? "T" : x.w ? "W" : "L"}</b> ${x.pf}–${x.pa}</span></div>`).join("") || `<div class="frow"><small>No finished games kept yet.</small></div>`;
+  const side = T => { const L = last5(T), w = L.filter(x => x.w).length, t = L.filter(x => x.t).length;
+    return `<div><h5>${logo(T)} ${esc(T)} <small style="color:var(--muted)">last ${L.length}: ${w}–${L.length - w - t}${t ? "–" + t : ""}</small></h5>${rows(L)}</div>`; };
+  const meet = R.filter(r => (r.h === g.home && r.a === g.away) || (r.h === g.away && r.a === g.home)).slice(0, 5);
+  const hw = meet.filter(r => (r.h === g.home ? r.hs > r.as_ : r.as_ > r.hs)).length;
+  const meetRows = meet.map(r => { const homeWon = r.hs > r.as_, tie = r.hs === r.as_;
+    return `<div class="frow"><span>${dy(r.d)} <small>${r.n ? "neutral site" : "at " + esc(r.h)}</small></span>
+      <span>${esc(r.a)} ${r.as_}${!tie && !homeWon ? " ✓" : ""} – ${esc(r.h)} ${r.hs}${!tie && homeWon ? " ✓" : ""}</span></div>`; }).join("");
+  const mh = `<div><h5>Last meetings <small style="color:var(--muted)">${meet.length ? `${esc(g.home)} ${hw}–${meet.length - hw}` : ""}</small></h5>${meetRows ||
+    `<div class="frow"><small>No earlier games between these teams in the data the site keeps.</small></div>`}</div>`;
+  return `<details class="form"><summary>Last 5 games, scores and last meetings</summary><div class="fgrid">${side(g.away)}${side(g.home)}${mh}</div></details>`;
+}
+
 function gameBlock(g, players, injuries) {
   const rest = (g.rest || []).map(r => r.is_b2b ? `${r.abbr} back-to-back` : r.is_3in4 ? `${r.abbr} 3-in-4` : r.short_week ? `${r.abbr} short week` : r.off_bye ? `${r.abbr} off bye` : null).filter(Boolean);
   const w = g.weather, L = g.lines || {};
@@ -374,6 +404,7 @@ function gameBlock(g, players, injuries) {
       <span>${esc(g.venue || "")}${wx ? " · " + esc(wx) : ""}</span></div>
     <div class="tags">${rest.map(r => `<span class="tag">${esc(r)}</span>`).join("")}
       ${outs.length ? `<span class="tag red" title="${esc(outs.map(o => `${o.player} (${o.team}, ${o.status})`).join(", "))}">${outs.length} out/doubtful</span>` : ""}</div></div>
+    ${formBlock(g)}
     <div class="teams2">${teamBlock(g.away, g.away_name, players.filter(p => p.team === g.away))}${teamBlock(g.home, g.home_name, players.filter(p => p.team === g.home))}</div></section>`;
 }
 
