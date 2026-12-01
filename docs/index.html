@@ -405,7 +405,7 @@ function formBlock(g) {
       <span>${esc(r.a)} ${r.as_}${!tie && !homeWon ? " ✓" : ""} – ${esc(r.h)} ${r.hs}${!tie && homeWon ? " ✓" : ""}</span></div>`; }).join("");
   const mh = `<div><h5>Last meetings <small style="color:var(--muted)">${meet.length ? `${esc(g.home)} ${hw}–${meet.length - hw}` : ""}</small></h5>${meetRows ||
     `<div class="frow"><small>No earlier games between these teams in the data the site keeps.</small></div>`}</div>`;
-  return `<details class="form"><summary>Last 5 games, scores and last meetings</summary><div class="fgrid">${side(g.away)}${side(g.home)}${mh}</div></details>`;
+  return `<details class="form" open><summary>Last 5 games, scores and last meetings</summary><div class="fgrid">${side(g.away)}${side(g.home)}${mh}</div></details>`;
 }
 
 function gameBlock(g, players, injuries) {
