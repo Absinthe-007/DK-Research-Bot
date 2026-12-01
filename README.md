@@ -45,7 +45,7 @@ Backtest notes (105 NBA games, Nov 2026): longer half-lives for noisy stats, the
 
 `app/engine/adjust.py` redistributes NBA **minutes** (teammates gain minutes when a rotation player is out) and NFL **target / carry share**, then scales the matching stats. It writes `adjusted_stat_projections` next to the originals, which are never modified. A player's own adjustment is conditional on him playing, so a Questionable starter keeps his number and only teammates absorb the expected absence. Pre-game NBA lineup inactives override injury-report statuses.
 
-* It runs at the end of every refresh and after each odds snapshot, and the dashboard shows the adjusted numbers (a ⬆ marker plus the original on hover). Kill switch: set the repo **variable** `ADJUSTED_PROJECTIONS` to `0`.
+* It runs at the end of every refresh and after each odds snapshot, and the dashboard shows the adjusted numbers (a ⬆ marker plus the original on hover). **Off by default since Dec 2026** (the teammates-out boost looked too high); set the repo **variable** `ADJUSTED_PROJECTIONS` to `1` to turn it back on.
 * Players who can't play (Out, IR, PUP, Suspended) get no stat line. ESPN's injuries feed omits long-term IR players, so `app/ingestion/injuries.py` also reads each playing team's roster, where those players are still marked.
 * Judge it: `python -m app.pipeline_v2 adjust-report` (also run in `03_postgame_grade.yml`) compares original vs adjusted mean absolute error on graded rows. Check it after a few graded slates and loosen or tighten `NFL_ELASTICITY` / `NBA_ELASTICITY` in `adjust.py` accordingly. The NFL settings are conservative and untuned. The scanner (flagged plays and over/under chances) uses the same factors: the projection is re-centred before it is blended with the DraftKings line. NBA gets the square root of the factor because the NBA projector already shifts usage for the single biggest absence. Each flagged play stores the factor it was priced with (`picks.usage_factor`), the plays table has a Usage column and filter, and `adjust-report` also prints the graded win rate and units for plays the factor moved versus those it didn't. Quarterbacks are left out of the carry redistribution.
 
@@ -122,7 +122,7 @@ Environment variables (see `app/config.py`):
 | `ALT_MIN_PRICE`, `ALT_MAX_PRICE` | −250, 250 | Price band for flagging milestone lines |
 | `KELLY_FRACTION`, `MAX_STAKE_PCT`, `MAX_TOTAL_EXPOSURE_PCT`, `BANKROLL` | 0.25, 0.02, 0.10, 1000 | Stake sizing |
 | `ODDS_API_KEY` | unset | Turns on The Odds API layer |
-| `ADJUSTED_PROJECTIONS` | on | Repo variable; `0` / `false` / `off` disables the injury/inactives adjustment |
+| `ADJUSTED_PROJECTIONS` | off | Repo variable; `1` / `true` / `on` enables the injury/inactives teammates-out adjustment |
 
 ## Project layout
 

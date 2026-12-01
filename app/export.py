@@ -45,11 +45,17 @@ WHERE g.sport=:sp AND g.start_time > now() - interval '4 hours'
 ORDER BY g.start_time
 """
 
+def _adjusted_on() -> bool:
+    from app.engine.adjust import adjusted_enabled
+    return adjusted_enabled()
+
+
 PROJ_SQL = """
 SELECT sp.game_id, sp.player_id, sp.stat,
-       sp.mean * COALESCE(adj.factor, 1) AS mean,
-       sp.lo * COALESCE(adj.factor, 1) AS lo, sp.hi * COALESCE(adj.factor, 1) AS hi,
-       sp.mean AS orig_mean, adj.factor AS adj_factor, adj.p_active AS adj_p_active,
+       sp.mean * (CASE WHEN :use_adj THEN COALESCE(adj.factor, 1) ELSE 1 END) AS mean,
+       sp.lo * (CASE WHEN :use_adj THEN COALESCE(adj.factor, 1) ELSE 1 END) AS lo,
+       sp.hi * (CASE WHEN :use_adj THEN COALESCE(adj.factor, 1) ELSE 1 END) AS hi,
+       sp.mean AS orig_mean, (CASE WHEN :use_adj THEN adj.factor END) AS adj_factor, adj.p_active AS adj_p_active,
        sp.anchored, sp.last5, sp.season_avg, sp.sample,
        p.full_name, p.position, p.team_abbr, p.headshot
 FROM stat_projections sp
@@ -482,7 +488,7 @@ async def export() -> Path:
             except Exception as e:
                 log.warning("prop lines skipped: %s", e)
 
-            for r in (await s.execute(text(PROJ_SQL), {"sp": sp})).mappings().all():
+            for r in (await s.execute(text(PROJ_SQL), {"sp": sp, "use_adj": _adjusted_on()})).mappings().all():
                 key = (r["game_id"], r["player_id"])
                 if (status.get(r["player_id"]) or {}).get("status") in UNAVAILABLE:
                     continue

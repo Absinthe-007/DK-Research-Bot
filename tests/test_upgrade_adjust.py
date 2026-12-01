@@ -4,9 +4,11 @@ import pytest
 from app.engine import adjust as adj
 
 
-def test_flag_defaults_on_with_a_kill_switch(monkeypatch):
+def test_flag_defaults_off_and_is_opt_in(monkeypatch):
     monkeypatch.delenv("ADJUSTED_PROJECTIONS", raising=False)
-    assert adj.adjusted_enabled()
+    assert not adj.adjusted_enabled()
+    monkeypatch.setenv("ADJUSTED_PROJECTIONS", "")   # unset repo variable arrives as an empty string in Actions
+    assert not adj.adjusted_enabled()
     for v in ("1", "true", "YES", "on"):
         monkeypatch.setenv("ADJUSTED_PROJECTIONS", v)
         assert adj.adjusted_enabled()

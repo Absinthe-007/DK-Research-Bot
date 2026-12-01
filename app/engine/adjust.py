@@ -57,8 +57,8 @@ def usage_pool(mine: list[tuple], idx: int) -> list[tuple]:
 
 
 def adjusted_enabled() -> bool:
-    """On by default. Set ADJUSTED_PROJECTIONS to 0 / false / off to switch the whole layer off."""
-    return os.environ.get("ADJUSTED_PROJECTIONS", "1").strip().lower() not in ("0", "false", "no", "off")
+    """OFF by default (Dec 2026: the teammates-out boost was judged too high). Set ADJUSTED_PROJECTIONS to 1 / true / on to re-enable."""
+    return os.environ.get("ADJUSTED_PROJECTIONS", "").strip().lower() in ("1", "true", "yes", "on")
 
 
 # ------------------------------------------------------------------ pure core
