@@ -66,6 +66,9 @@ async def refresh(sport: str) -> None:
         await _safe(oddsapi.sync_props, sport, hours_ahead=30 if sport == "NBA" else 80, budget=budget)
     await _safe(scan, sport)          # market anchors (prices are used internally only)
     await _safe(statboard.build, sport)  # expected box-score line for every player
+    from app.engine import adjust
+    if adjust.adjusted_enabled():        # teammates' minutes / targets / carries when someone is out (kill switch: ADJUSTED_PROJECTIONS=0)
+        await _safe(adjust.build_adjusted, sport)
 
     state = planner.load_state()
     state[f"last_refresh_{sport}"] = datetime.now(timezone.utc).isoformat()

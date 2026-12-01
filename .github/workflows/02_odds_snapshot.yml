@@ -80,7 +80,7 @@ jobs:
             python -m app.pipeline_v2 odds --sport "$SP" --hours "${IN_HOURS:-8}" || echo "::warning::$SP snapshot failed"
           done
       - name: Adjust projections for injuries / inactives (opt-in)
-        # Off unless the repo variable ADJUSTED_PROJECTIONS is "1" (Settings -> Secrets and variables -> Actions -> Variables).
+        # On by default. Set the repo variable ADJUSTED_PROJECTIONS to "0" to switch it off (Settings -> Secrets and variables -> Actions -> Variables).
         # Writes adjusted_stat_projections only; the original stat_projections are never touched.
         env:
           ADJUSTED_PROJECTIONS: ${{ vars.ADJUSTED_PROJECTIONS }}
