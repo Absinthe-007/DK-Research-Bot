@@ -394,17 +394,21 @@ function formBlock(g) {
     const home = r.h === T, pf = home ? r.hs : r.as_, pa = home ? r.as_ : r.hs;
     return {d: r.d, opp: home ? r.a : r.h, home, n: r.n, pf, pa, w: pf > pa, t: pf === pa};
   });
+  const seasonRec = T => { const all = R.filter(r => r.h === T || r.a === T); if (!all.length) return "";
+    const ss = all[0].s, m = all.filter(r => r.s === ss && r.st === 2); let W = 0, Lo = 0, Ti = 0;
+    m.forEach(r => { const pf = r.h === T ? r.hs : r.as_, pa = r.h === T ? r.as_ : r.hs; if (pf > pa) W++; else if (pf < pa) Lo++; else Ti++; });
+    return `${ss} season ${W}–${Lo}${Ti ? "–" + Ti : ""}`; };
   const rows = L => L.map(x => `<div class="frow"><span>${dm(x.d)} <small>${x.n ? "neutral" : x.home ? "vs" : "@"}</small> ${esc(x.opp)}</span>
     <span class="${x.t ? "" : x.w ? "pos" : "neg"}"><b>${x.t ? "T" : x.w ? "W" : "L"}</b> ${x.pf}–${x.pa}</span></div>`).join("") || `<div class="frow"><small>No finished games kept yet.</small></div>`;
   const side = T => { const L = last5(T), w = L.filter(x => x.w).length, t = L.filter(x => x.t).length;
-    return `<div><h5>${logo(T)} ${esc(T)} <small style="color:var(--muted)">last ${L.length}: ${w}–${L.length - w - t}${t ? "–" + t : ""}</small></h5>${rows(L)}</div>`; };
-  const meet = R.filter(r => (r.h === g.home && r.a === g.away) || (r.h === g.away && r.a === g.home)).slice(0, 5);
+    return `<div><h5>${logo(T)} ${esc(T)} <small style="color:var(--muted)">last ${L.length}: ${w}–${L.length - w - t}${t ? "–" + t : ""} · ${seasonRec(T)}</small></h5>${rows(L)}</div>`; };
+  const meet = R.filter(r => (r.h === g.home && r.a === g.away) || (r.h === g.away && r.a === g.home)).slice(0, 2);
   const hw = meet.filter(r => (r.h === g.home ? r.hs > r.as_ : r.as_ > r.hs)).length;
   const meetRows = meet.map(r => { const homeWon = r.hs > r.as_, tie = r.hs === r.as_;
     return `<div class="frow"><span>${dy(r.d)} <small>${r.n ? "neutral site" : "at " + esc(r.h)}</small></span>
       <span>${esc(r.a)} ${r.as_}${!tie && !homeWon ? " ✓" : ""} – ${esc(r.h)} ${r.hs}${!tie && homeWon ? " ✓" : ""}</span></div>`; }).join("");
-  const mh = `<div><h5>Last meetings <small style="color:var(--muted)">${meet.length ? `${esc(g.home)} ${hw}–${meet.length - hw}` : ""}</small></h5>${meetRows ||
-    `<div class="frow"><small>No earlier games between these teams in the data the site keeps.</small></div>`}</div>`;
+  const mh = `<div><h5>Last 2 meetings <small style="color:var(--muted)">${meet.length ? `${esc(g.home)} ${hw}–${meet.length - hw}` : ""}</small></h5>${meetRows ||
+    `<div class="frow"><small>No meeting in the last two seasons.</small></div>`}</div>`;
   return `<details class="form" open><summary>Last 5 games, scores and last meetings</summary><div class="fgrid">${side(g.away)}${side(g.home)}${mh}</div></details>`;
 }
 
