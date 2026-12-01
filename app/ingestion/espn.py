@@ -324,7 +324,10 @@ async def sync_props(sport: str, hours_ahead: int = 30) -> int:
         try:
             rows = await fetch_event_props(sport, g.espn_event_id)
         except Exception as e:
-            log.warning("props failed for %s: %s", g.espn_event_id, e)
+            if "404" in str(e):      # ESPN has not posted props for this game (yet): normal, not an error
+                log.info("no ESPN props posted for %s", g.espn_event_id)
+            else:
+                log.warning("props failed for %s: %s", g.espn_event_id, e)
             continue
         async with session_scope() as s:
             cache = await player_ids_by_espn(s, sport)

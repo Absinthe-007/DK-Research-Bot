@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import re
 import time
 from collections.abc import Callable
@@ -207,8 +208,17 @@ def fetch_live_lineups(limiter: RateLimiter | None = None) -> list[dict]:
 
 
 # ------------------------------------------------------------------ persistence
+def blocked_here() -> bool:
+    """stats.nba.com and cdn.nba.com refuse GitHub-hosted runners (every call times out), and ESPN already supplies the
+    same game logs and lineups (app/ingest/espn_nba.py). Skip these feeds on Actions; set NBA_STATS_FORCE=1 to try anyway."""
+    return os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("NBA_STATS_FORCE") != "1"
+
+
 @tracked("nba_feed_gamelogs")
 async def sync_gamelogs(season: str | None = None, date_from: date | None = None) -> int:
+    if blocked_here():
+        log.info("nba_feed gamelogs skipped on GitHub Actions (ESPN covers it)")
+        return 0
     rows = await asyncio.to_thread(fetch_gamelogs, season or current_season_str(), date_from)
     async with session_scope() as s:
         return await upsert(s, NbaApiGamelog, rows, ["nba_person_id", "nba_game_id"])
@@ -216,6 +226,9 @@ async def sync_gamelogs(season: str | None = None, date_from: date | None = None
 
 @tracked("nba_feed_onoff")
 async def sync_onoff(season: str | None = None) -> int:
+    if blocked_here():
+        log.info("nba_feed on/off skipped on GitHub Actions (stats.nba.com blocks it)")
+        return 0
     from nba_api.stats.static import teams
 
     season = season or current_season_str()
@@ -237,6 +250,9 @@ async def sync_onoff(season: str | None = None) -> int:
 
 @tracked("nba_feed_lineups")
 async def sync_live_lineups() -> int:
+    if blocked_here():
+        log.info("nba_feed live lineups skipped on GitHub Actions (ESPN covers it)")
+        return 0
     rows = await asyncio.to_thread(fetch_live_lineups)
     for r in rows:
         r["updated_at"] = datetime.now(timezone.utc)
