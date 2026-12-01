@@ -121,6 +121,12 @@ button{font:inherit;color:inherit;cursor:pointer}
 
 /* ---------- game blocks ---------- */
 .game{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);margin:14px 0;overflow:hidden}
+.risk{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:8px 16px;border-bottom:1px solid var(--line);font-size:13px}
+.risk .rt{font:800 12px var(--head);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.rchip{padding:2px 8px;border-radius:999px;border:1px solid var(--line);background:var(--panel)}
+.rchip.high{border-color:var(--down);color:var(--down)}.rchip.med{border-color:#d9a400;color:#d9a400}.rchip.low{color:var(--muted)}
+.rchip.up{background:var(--down);color:#fff;border-color:var(--down);font-weight:700}
+.rnews{padding:2px 16px 10px;font-size:13px}.rnews a{color:inherit}.rnews li{margin:2px 0}.rnews small{color:var(--muted)}
 .form{border-bottom:1px solid var(--line);background:var(--panel)}
 .form>summary{cursor:pointer;padding:9px 16px;font:700 12px var(--head);letter-spacing:.12em;text-transform:uppercase;color:var(--muted);list-style:none}
 .form>summary::-webkit-details-marker{display:none}
@@ -370,6 +376,17 @@ function teamBlock(team, name, players) {
 }
 
 /* ---------- last 5 games + last meetings on each game card ---------- */
+function riskBlock(g) {
+  const R = g.risk || {}, flags = (R.sides || []).flatMap(sd => sd.flags.map(f => ({...f, team: sd.team})));
+  const news = g.news || [];
+  if (!flags.length && !news.length && !R.upset_watch) return "";
+  const chips = (R.upset_watch ? `<span class="rchip up" title="The favourite has noticeably more injury trouble than the underdog">UPSET WATCH · ${esc(R.fav)} banged up</span>` : "") +
+    flags.map(f => `<span class="rchip ${f.level}">${esc(f.team)}: ${esc(f.text)}</span>`).join("");
+  const list = news.length ? `<details class="form" ${flags.some(f => f.level === "high") ? "open" : ""}><summary>Latest news (${news.length})</summary><ul class="rnews">${news.map(n =>
+    `<li><b>${esc(n.team)}</b> ${n.u ? `<a href="${esc(n.u)}" target="_blank" rel="noopener">${esc(n.h)}</a>` : esc(n.h)} <small>${when(n.d, {month: "short", day: "numeric"})}</small></li>`).join("")}</ul></details>` : "";
+  return `<div class="risk"><span class="rt">What could swing it</span>${chips || '<span class="rchip low">No major flags</span>'}</div>${list}`;
+}
+
 function formBlock(g) {
   const R = (BOARD.sports[SPORT] || {}).results || [];            // finished games, newest first
   const dm = iso => when(iso, {month: "short", day: "numeric"}), dy = iso => when(iso, {month: "short", day: "numeric", year: "numeric"});
@@ -404,6 +421,7 @@ function gameBlock(g, players, injuries) {
       <span>${esc(g.venue || "")}${wx ? " · " + esc(wx) : ""}</span></div>
     <div class="tags">${rest.map(r => `<span class="tag">${esc(r)}</span>`).join("")}
       ${outs.length ? `<span class="tag red" title="${esc(outs.map(o => `${o.player} (${o.team}, ${o.status})`).join(", "))}">${outs.length} out/doubtful</span>` : ""}</div></div>
+    ${riskBlock(g)}
     ${formBlock(g)}
     <div class="teams2">${teamBlock(g.away, g.away_name, players.filter(p => p.team === g.away))}${teamBlock(g.home, g.home_name, players.filter(p => p.team === g.home))}</div></section>`;
 }
