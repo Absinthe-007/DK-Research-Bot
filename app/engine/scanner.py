@@ -23,7 +23,12 @@ from app.engine.kelly import BetCandidate, allocate
 from app.engine import odds_math
 from app.engine.projector import MODEL_VERSION, project
 from app.engine.statboard import NBA_STATS, NFL_STATS
+from app.engine.weight_fit import fitted_weights, weight_for
 from app.ingestion.common import tracked
+
+# Questionable / Doubtful play-probability floors for auto-flagging.
+DNP_SOFT_SUPPRESS = 0.85   # below this, require 1.5x the usual edge bar
+DNP_HARD_SUPPRESS = 0.35   # Doubtful and worse: project, never auto-flag
 
 log = logging.getLogger(__name__)
 
@@ -157,9 +162,12 @@ async def scan(sport: str) -> int:
 
         # ---- pass 2: blend, evaluate every line
         # Fit honesty shrink + ProbCalibrator once per scan from the graded ledger.
+        # Auto-fit per-market model weights from recent graded residuals (falls back to static table).
         shrink = await current_shrink(s)
         calibrator = await current_calibrator(s)
-        log.info("%s scan using shrink=%.2f calibrator_fitted=%s", sport, shrink, calibrator.fitted)
+        mkt_weights = await fitted_weights(s)
+        log.info("%s scan using shrink=%.2f calibrator_fitted=%s fitted_weights=%d",
+                 sport, shrink, calibrator.fitted, len(mkt_weights))
 
         results = []
         for ck, entries in by_player.items():
@@ -170,7 +178,7 @@ async def scan(sport: str) -> int:
             if ck in anchors:
                 m_mkt, line0 = anchors[ck]
                 c = calib.get(ck[2], 1.0)
-                w = st.model_weight_for(ck[2])
+                w = weight_for(ck[2], mkt_weights, st.model_weight)
                 blended = w * proj.mean * c + (1 - w) * m_mkt
                 anchored = refit_at_mean(proj.dist, blended)
                 proj.inputs.update(
@@ -192,21 +200,35 @@ async def scan(sport: str) -> int:
                 proj.dist, proj.mean, proj.std = anchored, anchored.mean, anchored.std
 
             thr = st.edge_threshold_for(ck[2])
+            p_active = float(proj.inputs.get("p_active", 1.0) or 1.0)
             for kind, line, sides in entries:
-                # Use empirical-blended probabilities for standard O/U lines, pure parametric for alt ladders
+                # Use empirical-blended probabilities for standard O/U lines, pure parametric for alt ladders.
+                # Projection.probs already applies the DNP (p_active) mixture for O/U.
                 if kind == "ou":
                     pr = proj.probs(line, blend=True)
                     over_p, under_p, push = pr["over"], pr["under"], pr["push"]
+                    void = float(pr.get("void", 0.0) or 0.0)
                 else:
                     over_p, under_p, push = prob_over_under(proj.dist, line)
+                    # Alts also void on DNP; scale the actioned mass the same way.
+                    void = max(0.0, 1.0 - p_active)
+                    if void > 0:
+                        over_p, under_p, push = over_p * p_active, under_p * p_active, push * p_active
 
                 over, under = sides.get("Over"), sides.get("Under")
                 if over and under and not (over.get("price_estimated") or under.get("price_estimated")):
                     fair_cond = _devig([over["price"], under["price"]])
-                    # Scale conditional non-push fair probability to unconditional win probability
-                    fair = [fair_cond[0] * (1.0 - push), fair_cond[1] * (1.0 - push)]
+                    # Unconditional fair win mass: conditional non-push share × actioned (non-void) mass.
+                    # With the DNP mixture, push is already push_cond·p_active, so (1 - push - void)
+                    # equals p_active·(1 - push_cond).
+                    actioned_non_push = max(0.0, 1.0 - push - void)
+                    fair = [fair_cond[0] * actioned_non_push, fair_cond[1] * actioned_non_push]
                 else:
                     fair = [None, None]
+
+                line_thr = thr
+                if p_active < DNP_SOFT_SUPPRESS:
+                    line_thr = thr * 1.5
 
                 for row, p_win_raw, f in ((over, over_p, fair[0]), (under, under_p, fair[1])):
                     if row is None:
@@ -215,11 +237,13 @@ async def scan(sport: str) -> int:
                     flags = list(proj.flags)
                     if is_est:
                         flags.append("DK PRICE NOT PUBLISHED - assumed -115, check the app")
+                    if void >= 0.05:
+                        flags.append(f"DNP RISK {void:.0%} (play-prob {p_active:.0%})")
                     # Calibrate stated win chance toward graded hit rates before edge / flagging.
                     p_win = float(calibrator.predict(p_win_raw))
                     if abs(p_win - p_win_raw) >= 0.005:
                         flags.append(f"CALIBRATED {p_win_raw:.3f} -> {p_win:.3f}")
-                    res = screen(row["side"], line, row["price"], p_win, push, f, thr, flags)
+                    res = screen(row["side"], line, row["price"], p_win, push, f, line_thr, flags, void_prob=void)
                     if kind == "alt":
                         # one-sided ladders carry a bigger, unknowable hold -> stricter bar + price band
                         res.flagged = (
@@ -230,6 +254,9 @@ async def scan(sport: str) -> int:
                         res.flagged = False   # projected and shown, but not a play (poor graded record)
                     if anchored is None or proj.inputs.get("suppressed") or is_est:
                         res.flagged = False   # no market anchor / implausible gap / fake price: informational only
+                    if p_active < DNP_HARD_SUPPRESS:
+                        res.flagged = False
+                        res.flags = res.flags + ["DNP HARD SUPPRESS - doubtful/out play-prob too low"]
                     # Honesty gate: after shrink toward fair, claimed edge must still clear min_honest_edge.
                     if res.flagged:
                         ref = (res.fair_prob if res.fair_prob is not None

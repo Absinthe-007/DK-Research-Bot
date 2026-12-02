@@ -33,19 +33,21 @@ def screen(
     fair_prob: float | None = None,
     edge_threshold: float = 0.08,
     flags: list[str] | None = None,
+    void_prob: float = 0.0,
 ) -> ScreenResult:
     """
     Screens a single prop side for +EV and probability edge.
     - `model_prob` is unconditional P(win).
-    - `push_prob` is P(push).
-    - Actioned (non-push) win probability is model_prob / (1 - push_prob).
+    - `push_prob` is P(push); `void_prob` is P(DNP / stake returned).
+    - A void neither wins nor loses, so it is excluded from the EV loss term.
     """
     b = profit_per_unit(price)
     be_cond = implied_prob(price)
-    act = max(1e-9, 1.0 - push_prob)
+    void = min(1.0, max(0.0, float(void_prob)))
+    act = max(1e-9, 1.0 - push_prob - void)
     be_uncond = be_cond * act
 
-    p_loss = max(0.0, 1.0 - model_prob - push_prob)
+    p_loss = max(0.0, 1.0 - model_prob - push_prob - void)
     ev = (model_prob * b) - p_loss
 
     ref_prob = fair_prob if fair_prob is not None else be_uncond

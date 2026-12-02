@@ -86,13 +86,14 @@ NFL_MIN_TEAM_GP, NFL_ROLE_WINDOW = 2, 3   # NFL: must show up in one of the team
 TUNE = dict(
     rate_hl=4.0,        # recency half-life (games) for per-minute rates; per-stat overrides below
     min_hl=4.0,         # half-life for minutes
-    env_beta=0.0,       # exponent on (DK game total / team's usual game total); kept off (small Nov A/B)
+    env_beta=0.25,      # light DK-total scoring-environment factor (full season, not the Nov no-op slice)
     pace_w=0.5,         # weight on the box-score pace factor (kept alongside the total)
     blow_k=0.008,       # minutes lost per point of spread beyond blow_thr (starters), fraction
     blow_thr=7.0,
     bias_pts=0.0,       # fraction of the persistent over-projection removed
     stat_hl=1,          # use per-stat half-lives (noisy counting stats keep longer memory)
     starter_min_prior=1,  # blend recent starter-only minutes when the player usually starts
+    nfl_volume=1,       # scale NFL volume stats by DK total/spread team script
 )
 TUNE.update(_json.loads(_os.environ.get("STATBOARD_TUNE", "{}")))
 # noisy efficiency stats deserve a longer memory than minutes/usage
@@ -543,11 +544,25 @@ async def _nfl(s, as_of: datetime | None = None) -> list[dict]:
     team_games = cur.groupby("team_abbr").apply(lambda d: list(dict.fromkeys(d.sort_values("game_date").game_id)))
     cur_games = cur.groupby("player_id").game_id.apply(set).to_dict()
     starter_qb = _starting_qbs(logs, cur, players, status)
+    lines = await _game_lines(s, games, now_)
+    # Team recent pass/rush attempts for volume baselines
+    team_att = cur.groupby(["team_abbr", "game_id"])[["pass_attempts", "carries"]].sum().groupby("team_abbr").mean()
+    use_vol = bool(TUNE.get("nfl_volume", 0))
+    from app.engine import nfl_volume as NV
 
     rows = []
     for g in games.itertuples():
         wx = await latest_weather(s, int(g.game_id))
+        ln = lines.get(int(g.game_id), {})
         for side, opp in ((g.home, g.away), (g.away, g.home)):
+            side_spr = None if ln.get("spread_home") is None else (ln["spread_home"] if side == g.home else -ln["spread_home"])
+            script = NV.team_script(ln.get("total"), side_spr) if use_vol else None
+            tavg = team_att.loc[side] if use_vol and side in team_att.index else None
+            vfac = NV.volume_factors(
+                script,
+                float(tavg["pass_attempts"]) if tavg is not None else None,
+                float(tavg["carries"]) if tavg is not None else None,
+            ) if script else {}
             for p in players[players.team_abbr == side].itertuples():
                 if status.get(p.player_id, ("",))[0] in OUT_STATUSES or p.player_id not in by_player:
                     continue
@@ -574,7 +589,7 @@ async def _nfl(s, as_of: datetime | None = None) -> list[dict]:
                     wf, _ = B.weather_factor(weather_mk.get(st, ""),
                                              wx and wx["wind_mph"], wx and wx["precip_prob"],
                                              wx and wx["temp_f"], "dome" if g.indoor else "open")
-                    mean = max(0.0, mu * oppf.get((opp, grp, st), 1.0) * wf)
+                    mean = max(0.0, mu * oppf.get((opp, grp, st), 1.0) * wf * float(vfac.get(st, 1.0)))
                     sds[st] = max(B_shrink_sd(sd * mean / mu if mu else 0, len(h), mean, cvs[st], 8.0),
                                   0.4 * mean ** 0.5, 0.05)
                     means[st] = mean

@@ -29,7 +29,7 @@ from app.engine.distributions import (
 )
 
 log = logging.getLogger(__name__)
-MODEL_VERSION = "v2.2"
+MODEL_VERSION = "v2.3"
 LOOKBACK = 25
 MIN_GAMES = 5
 
@@ -129,6 +129,16 @@ class Projection:
             out.update(hist_over_rate=hr, hist_n_eff=n_eff, over=over_c * act, under=(1 - over_c) * act)
         else:
             out.update(over=over, under=under)
+        # Did-not-play mixture: DK voids the prop when the player sits, so scale actioned mass by p_active.
+        pa = float(self.inputs.get("p_active", 1.0) or 1.0)
+        pa = min(1.0, max(0.0, pa))
+        if pa < 0.999:
+            out["over"] = float(out["over"]) * pa
+            out["under"] = float(out["under"]) * pa
+            out["push"] = float(out["push"]) * pa
+            out["void"] = 1.0 - pa
+        else:
+            out["void"] = 0.0
         return out
 
 
@@ -435,6 +445,50 @@ async def _nfl(
         flags.append(f"ROLE CHANGE: {label} {np.mean(role[:-3]):.0%} -> {np.mean(role[-3:]):.0%} (last 3)")
 
     mean = mu * o_fac * w_fac
+    vol_meta: dict = {}
+    try:
+        from app.engine import nfl_volume as NV
+
+        gl = (await s.execute(text("""
+            SELECT market_type, side, point FROM odds_snapshots
+            WHERE game_id=:g AND market_type IN ('totals','spreads') AND captured_at <= :t
+            ORDER BY captured_at DESC LIMIT 8"""),
+            {"g": ctx["id"], "t": ctx["start_time"]})).mappings().all()
+        total = next((float(r["point"]) for r in gl if r["market_type"] == "totals" and r["side"] == "over" and r["point"] is not None), None)
+        home_spr = next((float(r["point"]) for r in gl if r["market_type"] == "spreads" and r["side"] == "home" and r["point"] is not None), None)
+        side_spr = None if home_spr is None else (home_spr if ctx["team_abbr"] == ctx["home"] else -home_spr)
+        # Team recent pass/rush attempts for the volume baseline
+        team_vol = (await s.execute(text("""
+            SELECT AVG(pass_attempts) FILTER (WHERE pass_attempts > 0) pass_att,
+                   AVG(carries) FILTER (WHERE carries > 0) rush_att
+            FROM (
+              SELECT game_id, SUM(pass_attempts) pass_attempts, SUM(carries) carries
+              FROM nfl_player_games
+              WHERE team_abbr=:tm AND game_date < :d
+                AND (season=:season OR game_date > CAST(:d AS date) - 400)
+              GROUP BY game_id ORDER BY MAX(game_date) DESC LIMIT 6
+            ) t"""),
+            {"tm": ctx["team_abbr"], "d": ctx["start_time"].date(), "season": int(ctx["season"])})).first()
+        script = NV.team_script(total, side_spr)
+        factors = NV.volume_factors(
+            script,
+            float(team_vol.pass_att) if team_vol and team_vol.pass_att else None,
+            float(team_vol.rush_att) if team_vol and team_vol.rush_att else None,
+        )
+        # Map market -> volume factor key (stat column name)
+        from app.db.reference import MARKET_INDEX
+        _key, _sp, _lab, expr_s, _fam = MARKET_INDEX[market_key]
+        primary = expr_s.split("+")[0]
+        vfac = factors.get(primary, 1.0) if factors else 1.0
+        if script and abs(vfac - 1.0) >= 0.02:
+            before = mean
+            mean = mean * vfac
+            flags.append(f"TEAM VOLUME x{vfac:.3f} (DK total {total}, script pass {script.pass_rate:.0%}) {before:.1f}->{mean:.1f}")
+            vol_meta = dict(volume_factor=round(vfac, 4), dk_total=total, spread_for_side=side_spr,
+                            team_points=script.team_points, pass_rate=script.pass_rate)
+    except Exception as e:
+        log.debug("NFL volume script skipped: %s", e)
+
     cv = await league_cv(s, "NFL", col, pos)
     sd = max(shrink_sd(sd * mean / mu if mu else sd, len(vals), mean, cv), 0.5 * mean**0.5, 0.25)
     w = B.ewm_weights(len(vals), 3.0)
@@ -443,7 +497,8 @@ async def _nfl(
         dict(ewm_mean=mu, opp_factor=o_fac, opp_allowed_pg=_f(opp.opp_pg), league_allowed_pg=_f(opp.lg),
              position=pos, weather_factor=w_fac,
              weather=wx and {k: wx[k] for k in ("temp_f", "wind_mph", "precip_prob", "source")},
-             rest=rest and {k: rest[k] for k in ("days_rest", "off_bye", "short_week")}),
+             rest=rest and {k: rest[k] for k in ("days_rest", "off_bye", "short_week")},
+             **vol_meta),
         flags,
     )
 
@@ -455,9 +510,14 @@ async def project(s: AsyncSession, game_id: int, player_id: int, market_key: str
     proj = await (_nba(s, ctx, player_id, expr, family) if sport == "NBA"
                   else _nfl(s, ctx, player_id, expr, family, market_key))
     proj.market_key = market_key
+    from app.engine.redistribution import play_probability
+
     inj = await latest_injury(s, player_id, ctx["start_time"])
     if inj and inj["status"] not in ("Active",):
         proj.flags.insert(0, f"PLAYER STATUS: {inj['status']} ({inj.get('injury') or 'n/a'}) - "
                               "DK voids props if he doesn't play, but minutes may be limited")
         proj.inputs["injury"] = {k: (str(v) if v is not None else None) for k, v in inj.items()}
+        proj.inputs["p_active"] = play_probability(inj["status"])
+    else:
+        proj.inputs["p_active"] = 1.0
     return proj
