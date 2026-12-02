@@ -1,8 +1,266 @@
 {
   "generated_at": "2026-12-02T08:35:49.740849+00:00",
   "collection": "KXMVESPORTSMULTIGAMEEXTENDED-R",
-  "note": "Highest-probability Kalshi milestone props from DK projections. Open builds one multi-leg combo ticket on Kalshi; confirm there.",
+  "note": "Per game-day value combos from DK projections (mid-band milestones). Research tool, not advice.",
   "cards": [
+    {
+      "title": "Wed Dec 2 \u00b7 value combo",
+      "sub": "NBA \u00b7 mid-band milestones \u00b7 model joint ~15% \u00b7 fair \u22486.5\u00d7 if independent",
+      "collection": "KXMVESPORTSMULTIGAMEEXTENDED-R",
+      "legs": [
+        {
+          "kind": "prop",
+          "label": "Karl-Anthony Towns 14+ reb",
+          "player": "Karl-Anthony Towns",
+          "team": "NY",
+          "stat": "reb",
+          "threshold": 14,
+          "game": "NY@MIL",
+          "p": 0.6319,
+          "mean": 14.79,
+          "side": "yes",
+          "event_ticker": "KXNBAREB-26DEC02NYKMIL",
+          "market_ticker": null,
+          "url": null
+        },
+        {
+          "kind": "prop",
+          "label": "Shai Gilgeous-Alexander 6+ ast",
+          "player": "Shai Gilgeous-Alexander",
+          "team": "OKC",
+          "stat": "ast",
+          "threshold": 6,
+          "game": "BKN@OKC",
+          "p": 0.6332,
+          "mean": 6.35,
+          "side": "yes",
+          "event_ticker": "KXNBAAST-26DEC02BKNOKC",
+          "market_ticker": null,
+          "url": null
+        },
+        {
+          "kind": "prop",
+          "label": "Nikola Jokic 8+ ast",
+          "player": "Nikola Jokic",
+          "team": "DEN",
+          "stat": "ast",
+          "threshold": 8,
+          "game": "DEN@PHI",
+          "p": 0.6217,
+          "mean": 8.52,
+          "side": "yes",
+          "event_ticker": "KXNBAAST-26DEC02DENPHI",
+          "market_ticker": null,
+          "url": null
+        },
+        {
+          "kind": "prop",
+          "label": "Rudy Gobert 10+ reb",
+          "player": "Rudy Gobert",
+          "team": "MIN",
+          "stat": "reb",
+          "threshold": 10,
+          "game": "MIN@LAC",
+          "p": 0.6179,
+          "mean": 10.59,
+          "side": "yes",
+          "event_ticker": "KXNBAREB-26DEC02MINLAC",
+          "market_ticker": null,
+          "url": null
+        }
+      ],
+      "sport": "NBA",
+      "day": "2026-12-02",
+      "kind": "day_value",
+      "joint_p": 0.1537,
+      "fair_payout": 6.51
+    },
+    {
+      "title": "Thu Dec 3 \u00b7 value combo",
+      "sub": "NFL \u00b7 mid-band milestones \u00b7 model joint ~20% \u00b7 fair \u22485.0\u00d7 if independent",
+      "collection": "KXMVESPORTSMULTIGAMEEXTENDED-R",
+      "legs": [
+        {
+          "kind": "prop",
+          "label": "Rashee Rice 4+ receptions",
+          "player": "Rashee Rice",
+          "team": "KC",
+          "stat": "receptions",
+          "threshold": 4,
+          "game": "KC@LAR",
+          "p": 0.7014,
+          "mean": 4.54,
+          "side": "yes",
+          "event_ticker": "KXNFLREC-26DEC03KCLAR",
+          "market_ticker": null,
+          "url": null
+        },
+        {
+          "kind": "prop",
+          "label": "Patrick Mahomes 225+ pass_yds",
+          "player": "Patrick Mahomes",
+          "team": "KC",
+          "stat": "pass_yds",
+          "threshold": 225,
+          "game": "KC@LAR",
+          "p": 0.5395,
+          "mean": 233.67,
+          "side": "yes",
+          "event_ticker": "KXNFLPASSYDS-26DEC03KCLAR",
+          "market_ticker": null,
+          "url": null
+        },
+        {
+          "kind": "prop",
+          "label": "Konata Mumpfield 80+ rec_yds",
+          "player": "Konata Mumpfield",
+          "team": "LAR",
+          "stat": "rec_yds",
+          "threshold": 80,
+          "game": "KC@LAR",
+          "p": 0.5319,
+          "mean": 83.13,
+          "side": "yes",
+          "event_ticker": "KXNFLRECYDS-26DEC03KCLAR",
+          "market_ticker": null,
+          "url": null
+        }
+      ],
+      "sport": "NFL",
+      "day": "2026-12-03",
+      "kind": "day_value",
+      "joint_p": 0.2013,
+      "fair_payout": 4.97
+    },
+    {
+      "title": "Sun Dec 6 \u00b7 value combo",
+      "sub": "NFL \u00b7 mid-band milestones \u00b7 model joint ~15% \u00b7 fair \u22486.6\u00d7 if independent",
+      "collection": "KXMVESPORTSMULTIGAMEEXTENDED-R",
+      "legs": [
+        {
+          "kind": "prop",
+          "label": "Chris Olave 7+ receptions",
+          "player": "Chris Olave",
+          "team": "NO",
+          "stat": "receptions",
+          "threshold": 7,
+          "game": "GB@NO",
+          "p": 0.6208,
+          "mean": 7.22,
+          "side": "yes",
+          "event_ticker": "KXNFLREC-26DEC06GBNOP",
+          "market_ticker": null,
+          "url": null
+        },
+        {
+          "kind": "prop",
+          "label": "Parker Washington 5+ receptions",
+          "player": "Parker Washington",
+          "team": "JAX",
+          "stat": "receptions",
+          "threshold": 5,
+          "game": "JAX@CHI",
+          "p": 0.6337,
+          "mean": 5.3,
+          "side": "yes",
+          "event_ticker": "KXNFLREC-26DEC06JACCHI",
+          "market_ticker": null,
+          "url": null
+        },
+        {
+          "kind": "prop",
+          "label": "Khalil Shakir 50+ rec_yds",
+          "player": "Khalil Shakir",
+          "team": "BUF",
+          "stat": "rec_yds",
+          "threshold": 50,
+          "game": "BUF@NE",
+          "p": 0.6214,
+          "mean": 57.93,
+          "side": "yes",
+          "event_ticker": "KXNFLRECYDS-26DEC06BUFNE",
+          "market_ticker": null,
+          "url": null
+        },
+        {
+          "kind": "prop",
+          "label": "Carnell Tate 80+ rec_yds",
+          "player": "Carnell Tate",
+          "team": "TEN",
+          "stat": "rec_yds",
+          "threshold": 80,
+          "game": "WSH@TEN",
+          "p": 0.616,
+          "mean": 93.83,
+          "side": "yes",
+          "event_ticker": "KXNFLRECYDS-26DEC06WASTEN",
+          "market_ticker": null,
+          "url": null
+        }
+      ],
+      "sport": "NFL",
+      "day": "2026-12-06",
+      "kind": "day_value",
+      "joint_p": 0.1506,
+      "fair_payout": 6.64
+    },
+    {
+      "title": "Mon Dec 7 \u00b7 value combo",
+      "sub": "NFL \u00b7 mid-band milestones \u00b7 model joint ~27% \u00b7 fair \u22483.7\u00d7 if independent",
+      "collection": "KXMVESPORTSMULTIGAMEEXTENDED-R",
+      "legs": [
+        {
+          "kind": "prop",
+          "label": "CeeDee Lamb 80+ rec_yds",
+          "player": "CeeDee Lamb",
+          "team": "DAL",
+          "stat": "rec_yds",
+          "threshold": 80,
+          "game": "DAL@SEA",
+          "p": 0.696,
+          "mean": 103.97,
+          "side": "yes",
+          "event_ticker": "KXNFLRECYDS-26DEC07DALSEA",
+          "market_ticker": null,
+          "url": null
+        },
+        {
+          "kind": "prop",
+          "label": "Dak Prescott 250+ pass_yds",
+          "player": "Dak Prescott",
+          "team": "DAL",
+          "stat": "pass_yds",
+          "threshold": 250,
+          "game": "DAL@SEA",
+          "p": 0.5516,
+          "mean": 262.38,
+          "side": "yes",
+          "event_ticker": "KXNFLPASSYDS-26DEC07DALSEA",
+          "market_ticker": null,
+          "url": null
+        },
+        {
+          "kind": "prop",
+          "label": "Jaxon Smith-Njigba 8+ receptions",
+          "player": "Jaxon Smith-Njigba",
+          "team": "SEA",
+          "stat": "receptions",
+          "threshold": 8,
+          "game": "DAL@SEA",
+          "p": 0.7125,
+          "mean": 9.25,
+          "side": "yes",
+          "event_ticker": "KXNFLREC-26DEC07DALSEA",
+          "market_ticker": null,
+          "url": null
+        }
+      ],
+      "sport": "NFL",
+      "day": "2026-12-07",
+      "kind": "day_value",
+      "joint_p": 0.2735,
+      "fair_payout": 3.66
+    },
     {
       "title": "NBA props \u00b7 highest hit chance",
       "sub": "Hardest Kalshi milestone still \u226570% \u00b7 Open builds one combo ticket",
@@ -98,7 +356,8 @@
           "market_ticker": "KXNBAPRA-26DEC02ORLDAL-ORLFWAGNER22-25",
           "url": "https://kalshi.com/markets/kxnbapra/nba-player-points--rebounds--assists/kxnbapra-26dec02orldal?marketTicker=KXNBAPRA-26DEC02ORLDAL-ORLFWAGNER22-25&orderSide=yes"
         }
-      ]
+      ],
+      "sport": "NBA"
     },
     {
       "title": "NBA props \u00b7 better price",
@@ -195,7 +454,8 @@
           "market_ticker": "KXNBAPTS-26DEC02SACPHX-PHXDBOOKER15-25",
           "url": "https://kalshi.com/markets/kxnbapts/nba-player-points/kxnbapts-26dec02sacphx?marketTicker=KXNBAPTS-26DEC02SACPHX-PHXDBOOKER15-25&orderSide=yes"
         }
-      ]
+      ],
+      "sport": "NBA"
     },
     {
       "title": "NBA winners \u00b7 backup",
@@ -292,7 +552,8 @@
           "market_ticker": "KXNBAGAME-26DEC02NYKMIL-NYK",
           "url": "https://kalshi.com/markets/kxnbagame/nba-game/kxnbagame-26dec02nykmil?marketTicker=KXNBAGAME-26DEC02NYKMIL-NYK&orderSide=yes"
         }
-      ]
+      ],
+      "sport": "NBA"
     },
     {
       "title": "TNF props \u00b7 highest hit chance",
@@ -329,7 +590,8 @@
           "market_ticker": "KXNFLPASSYDS-26DEC03KCLAR-KCPMAHOMES15-200",
           "url": "https://kalshi.com/markets/kxnflpassyds/pro-football-passing-yards/kxnflpassyds-26dec03kclar?marketTicker=KXNFLPASSYDS-26DEC03KCLAR-KCPMAHOMES15-200&orderSide=yes"
         }
-      ]
+      ],
+      "sport": "NFL"
     },
     {
       "title": "Sunday props \u00b7 highest hit chance",
@@ -426,7 +688,8 @@
           "market_ticker": "KXNFLRECYDS-26DEC06JACCHI-CHILBURDEN10-20",
           "url": "https://kalshi.com/markets/kxnflrecyds/pro-football-receiving-yards/kxnflrecyds-26dec06jacchi?marketTicker=KXNFLRECYDS-26DEC06JACCHI-CHILBURDEN10-20&orderSide=yes"
         }
-      ]
+      ],
+      "sport": "NFL"
     },
     {
       "title": "MNF props \u00b7 highest hit chance",
@@ -448,7 +711,8 @@
           "market_ticker": "KXNFLGAME-26DEC07DALSEA-SEA",
           "url": "https://kalshi.com/markets/kxnflgame/nfl-game/kxnflgame-26dec07dalsea?marketTicker=KXNFLGAME-26DEC07DALSEA-SEA&orderSide=yes"
         }
-      ]
+      ],
+      "sport": "NFL"
     },
     {
       "title": "Sunday props \u00b7 better price",
@@ -545,7 +809,8 @@
           "market_ticker": "KXNFLPASSYDS-26DEC06BUFNE-BUFJALLEN17-200",
           "url": "https://kalshi.com/markets/kxnflpassyds/pro-football-passing-yards/kxnflpassyds-26dec06bufne?marketTicker=KXNFLPASSYDS-26DEC06BUFNE-BUFJALLEN17-200&orderSide=yes"
         }
-      ]
+      ],
+      "sport": "NFL"
     }
   ],
   "jersey_count": 1199,
