@@ -740,6 +740,18 @@ function comboLegsPayload(legs) {
     side: (l.side || "yes").toLowerCase(),
   })).filter(l => l.market_ticker && l.event_ticker);
 }
+function setComboStatus(btn, text) {
+  const card = btn && btn.closest(".combo");
+  let el = card && card.querySelector(".combo-status");
+  if (!card) return;
+  if (!el) {
+    el = document.createElement("p");
+    el.className = "note combo-status";
+    card.appendChild(el);
+  }
+  el.textContent = text || "";
+  el.hidden = !text;
+}
 async function openComboTicket(legs, btn) {
   const selected = comboLegsPayload(legs);
   if (selected.length < 2) {
@@ -749,7 +761,9 @@ async function openComboTicket(legs, btn) {
     return;
   }
   const label = btn ? btn.textContent : "";
-  if (btn) { btn.disabled = true; btn.textContent = "Building combo…"; }
+  // Open the tab in the same user gesture so the browser does not block it after await.
+  const ticketTab = window.open("about:blank", "_blank");
+  if (btn) { btn.disabled = true; btn.textContent = "Building combo…"; setComboStatus(btn, ""); }
   try {
     const res = await fetch("/api/kalshi/combo", {
       method: "POST",
@@ -758,15 +772,24 @@ async function openComboTicket(legs, btn) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      alert(data.error || "Could not build the Kalshi combo ticket.");
+      if (ticketTab) ticketTab.close();
+      setComboStatus(btn, data.error || "Could not build the Kalshi combo ticket.");
       return;
     }
     if (data.mock) {
-      alert((data.message || "Sample mode") + "\n\nOpening the Kalshi combo hub — add API secrets to create the live ticket.");
+      setComboStatus(btn, data.message || "Sample mode — add Kalshi API secrets for a live combo ticket.");
+    } else {
+      setComboStatus(btn, "Combo ticket ready on Kalshi — confirm the order there.");
     }
-    if (data.url) window.open(data.url, "_blank", "noopener");
+    if (data.url) {
+      if (ticketTab) ticketTab.location = data.url;
+      else window.open(data.url, "_blank", "noopener");
+    } else if (ticketTab) {
+      ticketTab.close();
+    }
   } catch (e) {
-    alert("Could not reach the combo builder. Try again in a moment.");
+    if (ticketTab) ticketTab.close();
+    setComboStatus(btn, "Could not reach the combo builder. Try again in a moment.");
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = label || "Open combo ticket"; }
   }
