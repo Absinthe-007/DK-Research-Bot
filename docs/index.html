@@ -829,23 +829,19 @@ async function openComboTicket(legs, btn) {
     else window.open(SPORT === "NFL" ? "https://kalshi.com/hubs/nfl" : "https://kalshi.com/hubs/nba", "_blank", "noopener");
     return;
   }
+  // Prefer server-bound app secrets; only send a pasted key if the user saved one here.
   const credentials = readKalshiCreds();
-  if (!credentials) {
-    const panel = $("#kalshiKeyPanel");
-    if (panel) panel.open = true;
-    if ($("#kalshiKeyId")) $("#kalshiKeyId").focus();
-    setComboStatus(btn, "Paste your Kalshi API key ID and private key in the panel above, save, then open again.");
-    return;
-  }
   const label = btn ? btn.textContent : "";
   // Open the tab in the same user gesture so the browser does not block it after await.
   const ticketTab = window.open("about:blank", "_blank");
   if (btn) { btn.disabled = true; btn.textContent = "Building combo…"; setComboStatus(btn, ""); }
   try {
+    const body = { legs: selected };
+    if (credentials) body.credentials = credentials;
     const res = await fetch("/api/kalshi/combo", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ legs: selected, credentials }),
+      body: JSON.stringify(body),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -854,10 +850,13 @@ async function openComboTicket(legs, btn) {
       return;
     }
     if (data.mock) {
-      setComboStatus(btn, data.message || "Paste your Kalshi API key above to create a live combo ticket.");
-    } else {
-      setComboStatus(btn, "Combo ticket ready on Kalshi — confirm the order there.");
+      if (ticketTab) ticketTab.close();
+      const panel = $("#kalshiKeyPanel");
+      if (panel) panel.open = true;
+      setComboStatus(btn, data.message || "Kalshi API key not available yet — paste one above or wait for app secrets to finish binding.");
+      return;
     }
+    setComboStatus(btn, "Combo ticket ready on Kalshi — confirm the order there.");
     if (data.url) {
       if (ticketTab) ticketTab.location = data.url;
       else window.open(data.url, "_blank", "noopener");
