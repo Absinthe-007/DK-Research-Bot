@@ -68,11 +68,8 @@ button{font:inherit;color:inherit;cursor:pointer}
 .combo li .who b{display:block;font:700 13px var(--body)}
 .combo li .who span{font-size:11.5px;color:var(--muted)}
 .combo li .prob{font:400 16px/1 var(--head);color:var(--accent)}
-.combo .openall{align-self:stretch;justify-content:center;margin-top:2px}
 .combo .note{font-size:11.5px;color:var(--muted);margin:0}
-.klink{display:inline-flex;align-items:center;gap:5px;flex:none;padding:6px 10px;border-radius:999px;background:#00d190;color:#04140e;font:700 10px var(--body);letter-spacing:.08em;text-transform:uppercase;text-decoration:none;border:0}
-.klink:hover{filter:brightness(1.06)}
-.klink.ghost{background:transparent;border:1px solid color-mix(in srgb,#00d190 55%,var(--line));color:#00d190}
+.combo li .num{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font:700 11px var(--body);background:color-mix(in srgb,var(--accent) 22%,var(--panel));color:var(--accent)}
 .iconbtn{width:38px;height:38px;border-radius:50%;background:var(--panel);border:1px solid var(--line);color:var(--muted);transition:border-color .15s,color .15s}
 .iconbtn:hover{border-color:var(--accent);color:var(--accent)}
 .hero-line{height:3px;width:120px;margin:4px 0 10px;border-radius:3px;background:linear-gradient(90deg,var(--accent),transparent);transform-origin:left;animation:pulseLine 2.8s ease-in-out infinite}
@@ -249,10 +246,7 @@ footer .rg{margin-top:6px}
       <div><h1>DK Research <em>Bot</em></h1><small id="updated">Loading the latest projections…</small></div>
     </div>
     <div class="ctrls">
-      <button type="button" class="accbtn kalshi" id="kalshi" title="Open suggested winners on Kalshi (YES pre-selected)">
-        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 4h7.2v7.2H4V4zm8.8 0H20v7.2h-7.2V4zM4 12.8h7.2V20H4v-7.2zm8.8 3.6H20V20h-7.2v-3.6z"/></svg>
-        Open suggestions on Kalshi
-      </button>
+      <button type="button" class="accbtn" id="jumpPicks" title="Jump to picks">Picks</button>
       <a class="accbtn" href="accuracy.html">Accuracy and teams</a>
       <div class="seg" id="tabs"><button data-s="NBA" class="on">NBA</button><button data-s="NFL">NFL</button></div>
       <button class="iconbtn" id="theme" title="Light / dark" aria-label="Toggle theme"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg></button>
@@ -272,11 +266,11 @@ footer .rg{margin-top:6px}
       <dt>Not betting advice</dt><dd>This is a research tool. The picks have not beaten the sportsbook's fee so far.</dd>
     </dl></details>
 
-  <div class="sec" style="margin-top:6px"><h2>Today's slate</h2><span class="hint" id="slatehint"></span></div>
-  <div class="board" id="slate"></div>
-
-  <div class="sec"><h2>Kalshi combo cards</h2><span class="hint">Highest-probability player props from this board · Add opens Kalshi with YES selected · confirm each ticket there</span></div>
+  <div class="sec" style="margin-top:6px" id="picksSec"><h2>Picks to take</h2><span class="hint">Highest model hit chance · build these yourself on Kalshi · research only</span></div>
   <div class="combos" id="combos"></div>
+
+  <div class="sec"><h2>Today's slate</h2><span class="hint" id="slatehint"></span></div>
+  <div class="board" id="slate"></div>
 
   <div class="sec"><h2>Scorecard</h2><span class="hint">Last 30 days, checked against final box scores</span></div>
   <div class="stamp" id="stamp"></div>
@@ -726,53 +720,50 @@ function render() {
   $("#clear").hidden = !(q || GAME || TEAM || POS || ONLY);
 }
 
-/* ---------- Kalshi combo cards (player props + winners) ---------- */
-let COMBOS = null, COMBO_SAFE_URLS = [];
-function openKalshiUrls(urls) {
-  const list = (urls || []).filter(Boolean);
-  if (!list.length) { window.open(SPORT === "NFL" ? "https://kalshi.com/hubs/nfl" : "https://kalshi.com/hubs/nba", "_blank", "noopener"); return; }
-  list.forEach((u, i) => setTimeout(() => window.open(u, "_blank", "noopener"), i * 350));
-}
+/* ---------- Picks to take (lists only — no Kalshi deep links) ---------- */
+let COMBOS = null;
 function comboCardsForSport() {
   const all = (COMBOS && COMBOS.cards) || (BOARD && BOARD.combos && BOARD.combos.cards) || [];
-  if (SPORT === "NBA") return all.filter(c => /^NBA/i.test(c.title));
-  return all.filter(c => /TNF|Sunday|MNF|NFL/i.test(c.title));
+  const filtered = SPORT === "NBA"
+    ? all.filter(c => /^NBA/i.test(c.title))
+    : all.filter(c => /TNF|Sunday|MNF|NFL/i.test(c.title));
+  return filtered.sort((a, b) => {
+    const rank = t => /highest hit/i.test(t) ? 0 : /better price/i.test(t) ? 1 : 2;
+    return rank(a.title) - rank(b.title);
+  });
 }
 function renderCombos() {
   const box = $("#combos");
   if (!box) return;
   const cards = comboCardsForSport();
-  COMBO_SAFE_URLS = (cards.find(c => /highest hit/i.test(c.title)) || cards[0] || {legs:[]}).legs.map(l => l.url);
   if (!cards.length || !cards.some(c => (c.legs || []).length)) {
-    box.innerHTML = `<div class="combo"><p class="note">Combo props build on each board refresh. Run a pipeline refresh if this is empty.</p></div>`;
+    box.innerHTML = `<div class="combo"><p class="note">Picks build on each board refresh. Run a pipeline refresh if this is empty.</p></div>`;
     return;
   }
   const STAT_L = {pts:"points",reb:"rebounds",ast:"assists",pra:"PRA",pass_yds:"pass yds",rec_yds:"rec yds",receptions:"receptions",winner:"to win"};
-  box.innerHTML = cards.map((c, ci) => {
+  box.innerHTML = cards.map((c) => {
     const legs = c.legs || [];
-    if (!legs.length) return `<div class="combo"><div class="ct"><div><h3>${esc(c.title)}</h3><p>${esc(c.sub || "")}</p></div></div><p class="note">Nothing qualified on the current board.</p></div>`;
-    const urls = JSON.stringify(legs.map(l => l.url));
-    return `<div class="combo" data-ci="${ci}">
-      <div class="ct"><div><h3>${esc(c.title)}</h3><p>${esc(c.sub || "")}</p></div>
-        <button type="button" class="accbtn kalshi openall" data-urls='${urls.replace(/'/g, "&#39;")}'>Open all on Kalshi</button></div>
-      <ol>${legs.map(l => {
+    if (!legs.length) return `<div class="combo"><div class="ct"><div><h3>${esc(c.title)}</h3></div></div><p class="note">Nothing qualified on the current board.</p></div>`;
+    return `<div class="combo">
+      <div class="ct"><div><h3>${esc(c.title)}</h3><p>${esc(c.sub || "Model hit chance")}</p></div></div>
+      <ol>${legs.map((l, i) => {
         const headline = l.kind === "ml" ? `${esc(l.team)} to win`
           : `${esc(l.player)} ${l.threshold}+ ${esc(STAT_L[l.stat] || l.stat)}`;
         return `<li>
+        <span class="num">${i + 1}</span>
         ${logo(l.team)}
-        <div class="who"><b>${headline}</b><span>${esc(l.game)} · YES on Kalshi${l.mean != null ? ` · proj ${esc(l.mean)}` : ""}</span></div>
+        <div class="who"><b>${headline}</b><span>${esc(l.game)}${l.mean != null ? ` · proj ${esc(l.mean)}` : ""}</span></div>
         <div class="prob">${pct(l.p)}</div>
-        <a class="klink" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">Add</a>
       </li>`;
       }).join("")}</ol>
-      <p class="note">Highest-probability legs from the DK board. Each Add opens Kalshi with YES selected — confirm the order there. Not a multi-leg ticket. Research tool, not advice.</p>
+      <p class="note">Ranked by DK projection hit chance. Build the combo yourself on Kalshi. Research tool, not advice.</p>
     </div>`;
   }).join("");
-  box.querySelectorAll("[data-urls]").forEach(btn => btn.onclick = () => {
-    try { openKalshiUrls(JSON.parse(btn.getAttribute("data-urls"))); } catch (e) {}
-  });
 }
-$("#kalshi").onclick = () => openKalshiUrls(COMBO_SAFE_URLS.length ? COMBO_SAFE_URLS : null);
+if ($("#jumpPicks")) $("#jumpPicks").onclick = () => {
+  const t = $("#picksSec");
+  if (t) t.scrollIntoView({ behavior: "smooth", block: "start" });
+};
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
   SPORT = b.dataset.s; GAME = ""; TEAM = ""; POS = ""; SORT = ""; OPEN.clear();
