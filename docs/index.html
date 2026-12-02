@@ -52,8 +52,11 @@ button{font:inherit;color:inherit;cursor:pointer}
 .seg button{border:0;background:transparent;color:var(--muted);font:700 12px var(--body);letter-spacing:.1em;text-transform:uppercase;padding:8px 16px;border-radius:999px;transition:background .15s,color .15s}
 .seg button.on{background:var(--accent);color:var(--accent-ink)}
 .seg.sm button{padding:5px 11px;font-size:11px}
-.accbtn{display:inline-flex;align-items:center;background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:999px;padding:9px 16px;font:700 12px var(--body);letter-spacing:.1em;text-transform:uppercase;text-decoration:none;transition:border-color .15s,color .15s,transform .15s}
+.accbtn{display:inline-flex;align-items:center;gap:7px;background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:999px;padding:9px 16px;font:700 12px var(--body);letter-spacing:.1em;text-transform:uppercase;text-decoration:none;transition:border-color .15s,color .15s,transform .15s,background .15s}
 .accbtn:hover{border-color:var(--accent);color:var(--accent);transform:translateY(-1px)}
+.kalshi{background:#00d190;border-color:#00d190;color:#04140e}
+.kalshi:hover{background:#00e8a0;border-color:#00e8a0;color:#04140e}
+.kalshi svg{flex:none}
 .iconbtn{width:38px;height:38px;border-radius:50%;background:var(--panel);border:1px solid var(--line);color:var(--muted);transition:border-color .15s,color .15s}
 .iconbtn:hover{border-color:var(--accent);color:var(--accent)}
 .hero-line{height:3px;width:120px;margin:4px 0 10px;border-radius:3px;background:linear-gradient(90deg,var(--accent),transparent);transform-origin:left;animation:pulseLine 2.8s ease-in-out infinite}
@@ -230,6 +233,10 @@ footer .rg{margin-top:6px}
       <div><h1>DK Research <em>Bot</em></h1><small id="updated">Loading the latest projections…</small></div>
     </div>
     <div class="ctrls">
+      <a class="accbtn kalshi" id="kalshi" href="https://kalshi.com/hubs/nba" target="_blank" rel="noopener noreferrer" title="Open Kalshi NBA markets">
+        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 4h7.2v7.2H4V4zm8.8 0H20v7.2h-7.2V4zM4 12.8h7.2V20H4v-7.2zm8.8 3.6H20V20h-7.2v-3.6z"/></svg>
+        Open on Kalshi
+      </a>
       <a class="accbtn" href="accuracy.html">Accuracy and teams</a>
       <div class="seg" id="tabs"><button data-s="NBA" class="on">NBA</button><button data-s="NFL">NFL</button></div>
       <button class="iconbtn" id="theme" title="Light / dark" aria-label="Toggle theme"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg></button>
@@ -699,9 +706,18 @@ function render() {
   $("#clear").hidden = !(q || GAME || TEAM || POS || ONLY);
 }
 
+function syncKalshi() {
+  const a = $("#kalshi");
+  if (!a) return;
+  const hub = SPORT === "NFL" ? "nfl" : "nba";
+  a.href = "https://kalshi.com/hubs/" + hub;
+  a.title = "Open Kalshi " + SPORT + " markets";
+}
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
-  SPORT = b.dataset.s; GAME = ""; TEAM = ""; POS = ""; SORT = ""; OPEN.clear(); render();
+  SPORT = b.dataset.s; GAME = ""; TEAM = ""; POS = ""; SORT = ""; OPEN.clear();
+  syncKalshi();
+  render();
 });
 document.querySelectorAll("#mode button").forEach(b => b.onclick = () => { MODE = b.dataset.m; store.set("dk-mode", MODE); render(); });
 $("#onlyline").onchange = e => { ONLY = e.target.checked; render(); };
@@ -714,6 +730,7 @@ fetch("data/board.json?" + Date.now()).then(r => r.json()).then(b => {
   if (!(b.sports.NBA?.players || []).length && (b.sports.NFL?.players || []).length) {
     SPORT = "NFL"; document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x.dataset.s === "NFL"));
   }
+  syncKalshi();
   $("#updated").textContent = "Updated " + new Date(b.generated_at).toLocaleString([], {weekday: "short", hour: "numeric", minute: "2-digit"}) + " · projected stat lines for every player";
   const vs = $("#verstrip");
   if (vs) vs.innerHTML = `Accuracy model <b>v2.4</b> · live board from ${new Date(b.generated_at).toLocaleString([], {month:"short", day:"numeric", hour:"numeric", minute:"2-digit"})} · hard-refresh if you still see the old look`;
