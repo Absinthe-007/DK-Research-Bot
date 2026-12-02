@@ -65,6 +65,17 @@ def nfl_bucket(iso: str) -> str:
     return "OTHER"
 
 
+def et_day_key(iso: str) -> str:
+    """Calendar day in US/Eastern for tipoff (slate day fans care about)."""
+    return datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone(ET).strftime("%Y-%m-%d")
+
+
+def et_day_label(iso: str) -> str:
+    dt = datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone(ET)
+    # Wed Dec 3 — no leading zero on day
+    return f"{dt.strftime('%a')} {dt.strftime('%b')} {dt.day}"
+
+
 def player_code(name: str, jersey: str | int | None) -> str | None:
     if jersey is None or jersey == "":
         return None
@@ -185,9 +196,7 @@ def _candidate_rows(sport: str, games: list[dict], players: list[dict],
         if status in OUT:
             continue
         jersey = jerseys.get(p.get("id"))
-        code = player_code(name, jersey)
-        if not code:
-            continue
+        code = player_code(name, jersey) if jersey is not None else None
         team = kalshi_team(p["team"])
         away, home = kalshi_team(g["away"]), kalshi_team(g["home"])
         stamp = et_stamp(g["start_time"])
@@ -211,9 +220,16 @@ def _candidate_rows(sport: str, games: list[dict], players: list[dict],
                 p_hit = hit_prob(mean, lo, hi, thr)
                 if p_hit < 0.40:
                     continue
-                event_ticker, market_ticker = prop_tickers(
-                    series, stamp, away, home, team, code, thr
-                )
+                if code:
+                    event_ticker, market_ticker = prop_tickers(
+                        series, stamp, away, home, team, code, thr
+                    )
+                    url = prop_buy_url(sport, series, slug, stamp, away, home, team, code, thr)
+                else:
+                    # Lists / day cards still work; Kalshi deep-links need a jersey.
+                    event_ticker = f"{series.upper()}-{stamp}{away}{home}"
+                    market_ticker = None
+                    url = None
                 rows.append({
                     "kind": "prop",
                     "sport": sport,
@@ -231,7 +247,7 @@ def _candidate_rows(sport: str, games: list[dict], players: list[dict],
                     "p": round(p_hit, 4),
                     "event_ticker": event_ticker,
                     "market_ticker": market_ticker,
-                    "url": prop_buy_url(sport, series, slug, stamp, away, home, team, code, thr),
+                    "url": url,
                 })
     return rows
 
@@ -307,22 +323,26 @@ def _best_per_event(rows: list[dict], *, min_p: float, max_p: float = 0.97) -> l
 
 
 def _diversify(rows: list[dict], n: int, *, max_per_player: int = 1, max_per_game: int = 2,
-               max_per_event: int = 1, sort_key=None) -> list[dict]:
+               max_per_event: int = 1, max_per_stat: int | None = None, sort_key=None) -> list[dict]:
     """Pick legs for a Kalshi multi-game combo: at most one market per event_ticker."""
     keyfn = sort_key or (lambda x: -x["p"])
-    out, seen_p, seen_g, seen_e = [], {}, {}, {}
+    out, seen_p, seen_g, seen_e, seen_s = [], {}, {}, {}, {}
     for r in sorted(rows, key=keyfn):
         pk = (r.get("player") or "").lower()
         et = r.get("event_ticker") or ""
+        st = r.get("stat") or ""
         if seen_p.get(pk, 0) >= max_per_player:
             continue
         if et and seen_e.get(et, 0) >= max_per_event:
             continue
         if seen_g.get(r["game"], 0) >= max_per_game:
             continue
+        if max_per_stat is not None and seen_s.get(st, 0) >= max_per_stat:
+            continue
         out.append(r)
         seen_p[pk] = seen_p.get(pk, 0) + 1
         seen_g[r["game"]] = seen_g.get(r["game"], 0) + 1
+        seen_s[st] = seen_s.get(st, 0) + 1
         if et:
             seen_e[et] = seen_e.get(et, 0) + 1
         if len(out) >= n:
@@ -330,8 +350,10 @@ def _diversify(rows: list[dict], n: int, *, max_per_player: int = 1, max_per_gam
     return out
 
 
-def _card(title: str, sub: str, legs: list[dict]) -> dict:
-    return {
+def _card(title: str, sub: str, legs: list[dict], *, sport: str | None = None,
+          day: str | None = None, kind: str | None = None,
+          joint_p: float | None = None, fair_payout: float | None = None) -> dict:
+    out = {
         "title": title,
         "sub": sub,
         "collection": COLLECTION,
@@ -349,11 +371,119 @@ def _card(title: str, sub: str, legs: list[dict]) -> dict:
                 "side": r.get("side") or "yes",
                 "event_ticker": r.get("event_ticker"),
                 "market_ticker": r.get("market_ticker"),
-                "url": r["url"],
+                "url": r.get("url"),
             }
             for r in legs
         ],
     }
+    if sport:
+        out["sport"] = sport
+    if day:
+        out["day"] = day
+    if kind:
+        out["kind"] = kind
+    if joint_p is not None:
+        out["joint_p"] = round(joint_p, 4)
+    if fair_payout is not None:
+        out["fair_payout"] = round(fair_payout, 2)
+    return out
+
+
+def _value_score(r: dict) -> float:
+    """Higher = pays better while still reasonably likely (model view).
+
+    Favors the mid band (~55–70%) and harder milestones vs. chalk soft floors.
+    """
+    p = float(r["p"])
+    # Peak around 0.62; steep drop below 0.48 / above 0.78
+    band = math.exp(-((p - 0.62) ** 2) / (2 * 0.08 ** 2))
+    thr = float(r.get("threshold") or 0)
+    mean = float(r.get("mean") or thr or 1)
+    hardness = min(1.35, thr / max(mean, 0.5))  # closer to mean = juicier milestone
+    return band * (0.55 + 0.45 * hardness) * p
+
+
+def _joint(legs: list[dict]) -> float:
+    j = 1.0
+    for r in legs:
+        j *= float(r["p"])
+    return j
+
+
+def _hardest_per_event(rows: list[dict], *, min_p: float, max_p: float = 0.97) -> list[dict]:
+    """One leg per Kalshi event — hardest milestone still inside the probability band."""
+    best: dict[str, dict] = {}
+    for r in rows:
+        if not (min_p <= r["p"] <= max_p):
+            continue
+        et = r.get("event_ticker") or ""
+        if not et:
+            continue
+        thr = r.get("threshold") if r.get("threshold") is not None else -1
+        cur = best.get(et)
+        if cur is None or thr > (cur.get("threshold") or -1) or (
+            thr == (cur.get("threshold") or -1) and r["p"] > cur["p"]
+        ):
+            best[et] = r
+    return list(best.values())
+
+
+def _day_value_cards(sport: str, props: list[dict], *, target_legs: int = 4) -> list[dict]:
+    """One 'pays well / might hit' combo per Eastern calendar day with games."""
+    by_day: dict[str, list[dict]] = {}
+    labels: dict[str, str] = {}
+    for r in props:
+        start = r.get("start")
+        if not start:
+            continue
+        day = et_day_key(start)
+        by_day.setdefault(day, []).append(r)
+        labels[day] = et_day_label(start)
+
+    cards: list[dict] = []
+    for day in sorted(by_day):
+        day_props = by_day[day]
+        # Mid-band value: hardest milestone still ~likely — juicier than chalk floors.
+        pool = _hardest_per_event(day_props, min_p=0.52, max_p=0.72)
+        if len(pool) < 2:
+            pool = _hardest_per_event(day_props, min_p=0.48, max_p=0.78)
+        n_games = len({r["game"] for r in day_props})
+        # Multi-game days: one leg per game. TNF/MNF: several series from the same game.
+        if n_games >= 4:
+            n, max_per_game = min(target_legs, n_games), 1
+        elif n_games >= 2:
+            n, max_per_game = min(target_legs, max(3, n_games)), 2
+        else:
+            n, max_per_game = min(target_legs, 3), 4
+        legs = _diversify(
+            pool, n,
+            max_per_game=max_per_game,
+            max_per_stat=2 if n_games >= 4 else None,
+            sort_key=lambda x: (-_value_score(x), -(x.get("threshold") or 0), -x["p"]),
+        )
+        # If stat cap left us thin, refill without it.
+        if len(legs) < min(2, n):
+            legs = _diversify(
+                pool, n,
+                max_per_game=max_per_game,
+                sort_key=lambda x: (-_value_score(x), -(x.get("threshold") or 0), -x["p"]),
+            )
+        if len(legs) < 2:
+            continue
+        joint = _joint(legs)
+        payout = (1.0 / joint) if joint > 0 else None
+        label = labels[day]
+        cards.append(_card(
+            f"{label} · value combo",
+            f"{sport} · mid-band milestones · model joint ~{joint:.0%} · fair ≈{payout:.1f}× if independent",
+            legs,
+            sport=sport,
+            day=day,
+            kind="day_value",
+            joint_p=joint,
+            fair_payout=payout,
+        ))
+    return cards
 
 
 def _eligible(rows: list[dict], allowed: set[str]) -> list[dict]:
@@ -399,12 +529,15 @@ def build_combos_sync(board: dict) -> dict:
 
     # reuse async builder pieces without jersey refetch
     cards: list[dict] = []
+    day_cards: list[dict] = []
     for sport in ("NBA", "NFL"):
         S = (board.get("sports") or {}).get(sport) or {}
         games = S.get("games") or []
         players = S.get("players") or []
         props = _eligible(_candidate_rows(sport, games, players, jerseys), allowed)
         winners = _eligible(_winner_rows(sport, games), allowed)
+        # Per game-day: one mid-band "pays well / might hit" combo.
+        day_cards.extend(_day_value_cards(sport, props, target_legs=4))
         # Safer = hardest milestone still ≥ ~70% model hit chance, then rank by p.
         # Price = hardest milestone in the ~48–68% band.
         # Kalshi multi-game combos allow one market per event_ticker.
@@ -416,17 +549,20 @@ def build_combos_sync(board: dict) -> dict:
                 "Hardest Kalshi milestone still ≥70% · Open builds one combo ticket",
                 _diversify(safe, 6, max_per_game=1,
                            sort_key=lambda x: (-x["p"], -(x.get("threshold") or 0))),
+                sport=sport,
             ))
             cards.append(_card(
                 "NBA props · better price",
                 "Hardest milestone in the 48–68% band · one leg per Kalshi event",
                 _diversify(odds, 6, max_per_game=1,
                            sort_key=lambda x: (-(x.get("threshold") or 0), -x["p"])),
+                sport=sport,
             ))
             cards.append(_card(
                 "NBA winners · backup",
                 "Game winners as a multi-game combo",
                 _diversify(winners, 6, max_per_game=1),
+                sport=sport,
             ))
         else:
             for bucket, title, n in (
@@ -455,6 +591,7 @@ def build_combos_sync(board: dict) -> dict:
                     title,
                     f"{bucket} · Open builds one Kalshi combo ticket",
                     legs,
+                    sport=sport,
                 ))
             sun_odds = _best_per_event(
                 [r for r in props if r["bucket"] == "SUN"], min_p=0.48, max_p=0.68
@@ -464,13 +601,36 @@ def build_combos_sync(board: dict) -> dict:
                 "Closer milestones · one combo ticket",
                 _diversify(sun_odds, 6, max_per_game=1,
                            sort_key=lambda x: (-(x.get("threshold") or 0), -x["p"])),
+                sport=sport,
             ))
 
+    # Day value cards first so the board leads with one combo per slate day.
     return {
         "generated_at": board.get("generated_at"),
         "collection": COLLECTION,
-        "note": "Highest-probability Kalshi milestone props from DK projections. Open builds one multi-leg combo ticket on Kalshi; confirm there.",
-        "cards": cards,
+        "note": "Per game-day value combos (mid-band milestones) plus high-hit and better-price lists from DK projections. Research tool, not advice.",
+        "cards": day_cards + cards,
         "jersey_count": len(jerseys),
         "eligible_events": len(allowed),
+    }
+
+
+def build_day_combos_from_board(board: dict, *, fetch_jerseys: bool = False) -> dict:
+    """Fast path: day value cards (+ optional full cards) without live jersey scrape."""
+    if fetch_jerseys:
+        return build_combos_sync(board)
+    cards: list[dict] = []
+    for sport in ("NBA", "NFL"):
+        S = (board.get("sports") or {}).get(sport) or {}
+        games = S.get("games") or []
+        players = S.get("players") or []
+        props = _candidate_rows(sport, games, players, jerseys={})
+        cards.extend(_day_value_cards(sport, props, target_legs=4))
+    return {
+        "generated_at": board.get("generated_at"),
+        "collection": COLLECTION,
+        "note": "Per game-day value combos from DK projections (mid-band milestones). Research tool, not advice.",
+        "cards": cards,
+        "jersey_count": 0,
+        "eligible_events": 0,
     }

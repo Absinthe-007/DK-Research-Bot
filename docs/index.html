@@ -731,12 +731,20 @@ function render() {
 let COMBOS = null;
 function comboCardsForSport() {
   const all = (COMBOS && COMBOS.cards) || (BOARD && BOARD.combos && BOARD.combos.cards) || [];
-  const filtered = SPORT === "NBA"
-    ? all.filter(c => /^NBA/i.test(c.title))
-    : all.filter(c => /TNF|Sunday|MNF|NFL/i.test(c.title));
+  const filtered = all.filter(c => {
+    if (c.sport) return c.sport === SPORT;
+    if (SPORT === "NBA") return /^NBA/i.test(c.title) || (c.kind === "day_value" && /NBA/i.test(c.sub || ""));
+    return /TNF|Sunday|MNF|NFL/i.test(c.title) || (c.kind === "day_value" && /NFL/i.test(c.sub || ""));
+  });
   return filtered.sort((a, b) => {
-    const rank = t => /highest hit/i.test(t) ? 0 : /better price/i.test(t) ? 1 : 2;
-    return rank(a.title) - rank(b.title);
+    const rank = c => {
+      if (c.kind === "day_value") return -1;
+      const t = c.title || "";
+      return /highest hit/i.test(t) ? 0 : /better price/i.test(t) ? 1 : 2;
+    };
+    const d = rank(a) - rank(b);
+    if (d) return d;
+    return String(a.day || a.title).localeCompare(String(b.day || b.title));
   });
 }
 function renderCombos() {
@@ -763,7 +771,9 @@ function renderCombos() {
         <div class="prob">${pct(l.p)}</div>
       </li>`;
       }).join("")}</ol>
-      <p class="note">Ranked by DK projection hit chance. Build the combo yourself on Kalshi. Research tool, not advice.</p>
+      <p class="note">${c.kind === "day_value"
+        ? `Day slate value combo · model joint hit ~${c.joint_p != null ? pct(c.joint_p) : "—"}${c.fair_payout != null ? ` · fair ~${Number(c.fair_payout).toFixed(1)}× if legs independent` : ""}. Research tool, not advice.`
+        : "Ranked by DK projection hit chance. Build the combo yourself on Kalshi. Research tool, not advice."}</p>
     </div>`;
   }).join("");
 }
