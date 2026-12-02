@@ -57,6 +57,22 @@ button{font:inherit;color:inherit;cursor:pointer}
 .kalshi{background:#00d190;border-color:#00d190;color:#04140e}
 .kalshi:hover{background:#00e8a0;border-color:#00e8a0;color:#04140e}
 .kalshi svg{flex:none}
+.combos{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin:4px 0 8px;animation:rise .5s .06s ease both}
+.combo{background:linear-gradient(160deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:var(--radius);padding:14px 15px;display:flex;flex-direction:column;gap:10px}
+.combo .ct{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.combo .ct h3{margin:0;font:400 18px/1.1 var(--head);letter-spacing:.02em}
+.combo .ct p{margin:4px 0 0;font-size:12px;color:var(--muted)}
+.combo ol{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.combo li{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;background:color-mix(in srgb,var(--panel) 70%,transparent);border:1px solid var(--line)}
+.combo li .who{flex:1;min-width:0}
+.combo li .who b{display:block;font:700 13px var(--body)}
+.combo li .who span{font-size:11.5px;color:var(--muted)}
+.combo li .prob{font:400 16px/1 var(--head);color:var(--accent)}
+.combo .openall{align-self:stretch;justify-content:center;margin-top:2px}
+.combo .note{font-size:11.5px;color:var(--muted);margin:0}
+.klink{display:inline-flex;align-items:center;gap:5px;flex:none;padding:6px 10px;border-radius:999px;background:#00d190;color:#04140e;font:700 10px var(--body);letter-spacing:.08em;text-transform:uppercase;text-decoration:none;border:0}
+.klink:hover{filter:brightness(1.06)}
+.klink.ghost{background:transparent;border:1px solid color-mix(in srgb,#00d190 55%,var(--line));color:#00d190}
 .iconbtn{width:38px;height:38px;border-radius:50%;background:var(--panel);border:1px solid var(--line);color:var(--muted);transition:border-color .15s,color .15s}
 .iconbtn:hover{border-color:var(--accent);color:var(--accent)}
 .hero-line{height:3px;width:120px;margin:4px 0 10px;border-radius:3px;background:linear-gradient(90deg,var(--accent),transparent);transform-origin:left;animation:pulseLine 2.8s ease-in-out infinite}
@@ -233,10 +249,10 @@ footer .rg{margin-top:6px}
       <div><h1>DK Research <em>Bot</em></h1><small id="updated">Loading the latest projections…</small></div>
     </div>
     <div class="ctrls">
-      <a class="accbtn kalshi" id="kalshi" href="https://kalshi.com/hubs/nba" target="_blank" rel="noopener noreferrer" title="Open Kalshi NBA markets">
+      <button type="button" class="accbtn kalshi" id="kalshi" title="Open suggested winners on Kalshi (YES pre-selected)">
         <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 4h7.2v7.2H4V4zm8.8 0H20v7.2h-7.2V4zM4 12.8h7.2V20H4v-7.2zm8.8 3.6H20V20h-7.2v-3.6z"/></svg>
-        Open on Kalshi
-      </a>
+        Open suggestions on Kalshi
+      </button>
       <a class="accbtn" href="accuracy.html">Accuracy and teams</a>
       <div class="seg" id="tabs"><button data-s="NBA" class="on">NBA</button><button data-s="NFL">NFL</button></div>
       <button class="iconbtn" id="theme" title="Light / dark" aria-label="Toggle theme"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg></button>
@@ -258,6 +274,9 @@ footer .rg{margin-top:6px}
 
   <div class="sec" style="margin-top:6px"><h2>Today's slate</h2><span class="hint" id="slatehint"></span></div>
   <div class="board" id="slate"></div>
+
+  <div class="sec"><h2>Kalshi combo cards</h2><span class="hint">Projected winners from this board · each leg opens Kalshi with YES selected · you still confirm the ticket</span></div>
+  <div class="combos" id="combos"></div>
 
   <div class="sec"><h2>Scorecard</h2><span class="hint">Last 30 days, checked against final box scores</span></div>
   <div class="stamp" id="stamp"></div>
@@ -657,6 +676,7 @@ function render() {
   }
   $("#slate").innerHTML = strip || `<div class="empty" style="flex:1">${games.length ? "Projections are posted about a day before each game." : "No upcoming games."}</div>`;
   $("#slatehint").textContent = pg.length ? `${pg.length} game${pg.length === 1 ? "" : "s"} · tap one to focus` : "";
+  renderCombos(games);
 
   const first = pg.length ? new Date(pg[0].start_time).getTime() : 0, span = SPORT === "NFL" ? 8 * 86400e3 : 30 * 3600e3;
   const playing = [...new Set(pg.filter(g => new Date(g.start_time).getTime() < first + span).flatMap(g => [g.away, g.home]))].sort();
@@ -706,17 +726,94 @@ function render() {
   $("#clear").hidden = !(q || GAME || TEAM || POS || ONLY);
 }
 
-function syncKalshi() {
-  const a = $("#kalshi");
-  if (!a) return;
-  const hub = SPORT === "NFL" ? "nfl" : "nba";
-  a.href = "https://kalshi.com/hubs/" + hub;
-  a.title = "Open Kalshi " + SPORT + " markets";
+/* ---------- Kalshi deep links for projected winners ---------- */
+// Board abbrs -> Kalshi market codes (event path uses concatenated away+home; outcome uses team code).
+const KALSHI_TEAM = {NO:"NOP",SA:"SAS",NY:"NYK",GS:"GSW",WSH:"WAS",UTAH:"UTA",JAX:"JAC",LA:"LAR"};
+const kalshiTeam = t => KALSHI_TEAM[t] || t;
+function etParts(iso) {
+  const parts = new Intl.DateTimeFormat("en-US", {timeZone:"America/New_York", year:"2-digit", month:"short", day:"2-digit"}).formatToParts(new Date(iso));
+  const g = t => parts.find(p => p.type === t)?.value || "";
+  return {yy:g("year"), mon:g("month").toUpperCase(), day:g("day").padStart(2,"0")};
 }
+function nflBucket(iso) {
+  const wd = new Intl.DateTimeFormat("en-US", {timeZone:"America/New_York", weekday:"short"}).format(new Date(iso));
+  if (wd === "Thu") return "TNF";
+  if (wd === "Mon") return "MNF";
+  if (wd === "Sun" || wd === "Sat") return "SUN";
+  return "OTHER";
+}
+function kalshiBuyUrl(sport, g, pickAbbr) {
+  const away = kalshiTeam(g.away), home = kalshiTeam(g.home), pick = kalshiTeam(pickAbbr);
+  const {yy, mon, day} = etParts(g.start_time);
+  const stamp = `${yy}${mon}${day}`; // e.g. 26DEC02 for tickers
+  const pair = `${away}${home}`;
+  const series = sport === "NFL" ? "kxnflgame" : "kxnbagame";
+  const slug = sport === "NFL" ? "nfl-game" : "nba-game";
+  const event = `${series}-${stamp}${pair}`.toLowerCase();
+  const ticker = `${series.toUpperCase()}-${stamp}${pair}-${pick}`;
+  return `https://kalshi.com/markets/${series}/${slug}/${event}?marketTicker=${encodeURIComponent(ticker)}&orderSide=yes`;
+}
+function winnerLegs(sport, games, {minP=0, maxP=1, n=6, sort="safe"} = {}) {
+  const rows = games.filter(g => g.win && g.win.pick).map(g => {
+    const side = g.win.pick, team = g[side], p = g.win[side];
+    return {g, team, side, p, label:`${g.away}@${g.home}`, url:kalshiBuyUrl(sport, g, team), bucket: sport==="NFL" ? nflBucket(g.start_time) : "NBA"};
+  }).filter(r => r.p >= minP && r.p <= maxP);
+  if (sort === "odds") rows.sort((a,b) => Math.abs(0.58 - a.p) - Math.abs(0.58 - b.p) || b.p - a.p);
+  else rows.sort((a,b) => b.p - a.p);
+  return rows.slice(0, n);
+}
+let COMBO_SAFE_URLS = [];
+function openKalshiUrls(urls) {
+  const list = (urls || []).filter(Boolean);
+  if (!list.length) { window.open(SPORT === "NFL" ? "https://kalshi.com/hubs/nfl" : "https://kalshi.com/hubs/nba", "_blank", "noopener"); return; }
+  // First URL in this tab-gesture; stagger the rest so popup blockers allow more than one.
+  list.forEach((u, i) => setTimeout(() => window.open(u, "_blank", "noopener"), i * 350));
+}
+function renderCombos(games) {
+  const box = $("#combos");
+  if (!box) return;
+  const cards = [];
+  if (SPORT === "NBA") {
+    const slate = games.filter(g => g.win);
+    cards.push({title:"NBA · safer hit", sub:"Highest projected win chance · up to 6", legs:winnerLegs("NBA", slate, {n:6, sort:"safe", minP:0.6})});
+    cards.push({title:"NBA · better price", sub:"Closer games the model still likes · up to 6", legs:winnerLegs("NBA", slate, {n:6, sort:"odds", minP:0.52, maxP:0.72})});
+  } else {
+    const tnf = games.filter(g => nflBucket(g.start_time)==="TNF" && g.win);
+    const sun = games.filter(g => nflBucket(g.start_time)==="SUN" && g.win);
+    const mnf = games.filter(g => nflBucket(g.start_time)==="MNF" && g.win);
+    cards.push({title:"TNF", sub:tnf.length ? "Thursday projected winner (Kalshi ML)" : "No Thursday game on the board", legs:winnerLegs("NFL", tnf, {n:4, sort:"safe"})});
+    cards.push({title:"Sunday · safer hit", sub:"Highest win chance · up to 6", legs:winnerLegs("NFL", sun, {n:6, sort:"safe", minP:0.6})});
+    cards.push({title:"Sunday · better price", sub:"Closer games · up to 6", legs:winnerLegs("NFL", sun, {n:6, sort:"odds", minP:0.52, maxP:0.75})});
+    cards.push({title:"Monday Night", sub:mnf.length ? "MNF projected winner (Kalshi ML)" : "No Monday game on the board", legs:winnerLegs("NFL", mnf, {n:4, sort:"safe"})});
+  }
+  COMBO_SAFE_URLS = (cards[0]?.legs || []).map(l => l.url);
+  if (!cards.some(c => c.legs.length)) {
+    box.innerHTML = `<div class="combo"><p class="note">No projected winners with Kalshi links yet for this sport.</p></div>`;
+    return;
+  }
+  box.innerHTML = cards.map((c, ci) => {
+    if (!c.legs.length) return `<div class="combo"><div class="ct"><div><h3>${esc(c.title)}</h3><p>${esc(c.sub)}</p></div></div><p class="note">Nothing qualified on the current board.</p></div>`;
+    const urls = JSON.stringify(c.legs.map(l => l.url));
+    return `<div class="combo" data-ci="${ci}">
+      <div class="ct"><div><h3>${esc(c.title)}</h3><p>${esc(c.sub)}</p></div>
+        <button type="button" class="accbtn kalshi openall" data-urls='${urls.replace(/'/g, "&#39;")}'>Open all on Kalshi</button></div>
+      <ol>${c.legs.map(l => `<li>
+        ${logo(l.team)}
+        <div class="who"><b>${esc(l.team)} to win</b><span>${esc(l.label)} · YES on Kalshi</span></div>
+        <div class="prob">${pct(l.p)}</div>
+        <a class="klink" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">Add</a>
+      </li>`).join("")}</ol>
+      <p class="note">Opens each market with YES selected. Kalshi does not accept a multi-leg ticket from this page — confirm each order there. Research tool, not advice.</p>
+    </div>`;
+  }).join("");
+  box.querySelectorAll("[data-urls]").forEach(btn => btn.onclick = () => {
+    try { openKalshiUrls(JSON.parse(btn.getAttribute("data-urls"))); } catch (e) {}
+  });
+}
+$("#kalshi").onclick = () => openKalshiUrls(COMBO_SAFE_URLS.length ? COMBO_SAFE_URLS : null);
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
   SPORT = b.dataset.s; GAME = ""; TEAM = ""; POS = ""; SORT = ""; OPEN.clear();
-  syncKalshi();
   render();
 });
 document.querySelectorAll("#mode button").forEach(b => b.onclick = () => { MODE = b.dataset.m; store.set("dk-mode", MODE); render(); });
@@ -730,7 +827,6 @@ fetch("data/board.json?" + Date.now()).then(r => r.json()).then(b => {
   if (!(b.sports.NBA?.players || []).length && (b.sports.NFL?.players || []).length) {
     SPORT = "NFL"; document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x.dataset.s === "NFL"));
   }
-  syncKalshi();
   $("#updated").textContent = "Updated " + new Date(b.generated_at).toLocaleString([], {weekday: "short", hour: "numeric", minute: "2-digit"}) + " · projected stat lines for every player";
   const vs = $("#verstrip");
   if (vs) vs.innerHTML = `Accuracy model <b>v2.4</b> · live board from ${new Date(b.generated_at).toLocaleString([], {month:"short", day:"numeric", hour:"numeric", minute:"2-digit"})} · hard-refresh if you still see the old look`;
