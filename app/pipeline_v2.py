@@ -6,7 +6,7 @@ Entry point for the prediction-upgrade jobs (GitHub Actions workflows 01-03). Ke
     python -m app.pipeline_v2 odds   [--sport ...]       # odds + prediction-market snapshot (open vs current)
     python -m app.pipeline_v2 gate   [--sport ...] [--hours 6]   # is any game about to start? (no DB) -> $GITHUB_OUTPUT
     python -m app.pipeline_v2 grade  [--sport ...]       # box scores -> grade picks -> log CLV
-    python -m app.pipeline_v2 adjust [--sport ...]       # OPT-IN (ADJUSTED_PROJECTIONS=1): injury/inactives adjustment
+    python -m app.pipeline_v2 adjust [--sport ...]       # injury/inactives adjustment (on by default; ADJUSTED_PROJECTIONS=0 to skip)
     python -m app.pipeline_v2 adjust-report [--sport ...]  # original vs adjusted accuracy on graded rows
 """
 from __future__ import annotations
@@ -146,7 +146,7 @@ async def adjust(sports=SPORTS, force: bool = False) -> None:
     from app.ingestion import injuries
 
     if not (force or adj.adjusted_enabled()):
-        log.info("ADJUSTED_PROJECTIONS is not enabled; skipping (original projections are unaffected either way)")
+        log.info("ADJUSTED_PROJECTIONS=0; skipping injury/inactives adjustment (original projections unchanged)")
         return
     for sp in sports:
         await _safe(injuries.sync_injuries, sp)         # fresh statuses; ESPN marks inactives "Out" near kickoff

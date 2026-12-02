@@ -4,11 +4,12 @@ import pytest
 from app.engine import adjust as adj
 
 
-def test_flag_defaults_off_and_is_opt_in(monkeypatch):
+def test_flag_defaults_on_with_explicit_kill_switch(monkeypatch):
+    # Minutes v2: ON by default; ADJUSTED_PROJECTIONS=0 turns it off.
     monkeypatch.delenv("ADJUSTED_PROJECTIONS", raising=False)
-    assert not adj.adjusted_enabled()
-    monkeypatch.setenv("ADJUSTED_PROJECTIONS", "")   # unset repo variable arrives as an empty string in Actions
-    assert not adj.adjusted_enabled()
+    assert adj.adjusted_enabled()
+    monkeypatch.setenv("ADJUSTED_PROJECTIONS", "")   # empty Actions variable still means on
+    assert adj.adjusted_enabled()
     for v in ("1", "true", "YES", "on"):
         monkeypatch.setenv("ADJUSTED_PROJECTIONS", v)
         assert adj.adjusted_enabled()
@@ -22,6 +23,7 @@ def test_elasticity_defaults_are_conservative():
     assert 0.3 <= adj.NBA_ELASTICITY <= 0.5
     assert 0.45 <= adj.NFL_ELASTICITY <= 0.65
     assert adj.NFL_MAX_FACTOR <= 1.4
+    assert adj.NBA_MAX_FACTOR <= 1.4
 
 
 def test_healthy_roster_is_a_noop():

@@ -202,20 +202,46 @@ async def _nba(s: AsyncSession, ctx: dict, player_id: int, expr: str, family: st
 
     # per-minute rate x minutes decouples role (minutes) from efficiency (rate)
     rate_mu, sd_rate = B.ewm_mean_std(vals / mins)
-    # Exclude brief injury-exit cameos (< 8 mins) when estimating normal rotation minutes if enough games exist
+
+    live_starter = None
+    try:
+        from app.engine.adjust import live_lineup_overrides
+        live = await live_lineup_overrides(s, ctx["start_time"])
+        info = live.get(player_id)
+        if info:
+            if info.get("status") == "Out":
+                raise ValueError("live lineup INACTIVE/Out - no projection tonight")
+            live_starter = info.get("starter")
+    except ValueError:
+        raise
+    except Exception as e:  # lineup table may be empty on a fresh DB
+        log.debug("live lineup override skipped: %s", e)
+
+    min_mu, sd_min_raw, min_flags = B.rotation_minutes(mins, starters, live_starter=live_starter)
+    flags += min_flags
     rot_mins = mins[mins >= 8.0] if (mins >= 8.0).sum() >= MIN_GAMES else mins
-    min_mu, sd_min_raw = B.ewm_mean_std(rot_mins)
-    # Starter-aware prior: habitual starters use starter-only minutes so bench/garbage games don't drag MPG down
-    start_rate = float(starters[-8:].mean()) if len(starters) else 0.0
-    starter_mins = mins[starters]
-    if len(starter_mins) >= 3 and start_rate >= 0.6:
-        st_mu, _ = B.ewm_mean_std(starter_mins)
-        min_mu = B.shrink(st_mu, len(starter_mins), min_mu, 4.0)
-        flags.append(f"STARTER MINUTES prior ({start_rate:.0%} recent starts) -> {min_mu:.1f} mpg")
 
     rest = await team_rest(s, ctx["id"], ctx["team_abbr"]) or {}
     m_fac, f = B.nba_minutes_factor(rest.get("is_b2b", False), rest.get("is_3in4", False))
     flags += f
+
+    # Blowout haircut from the latest DK spread for this side (if available)
+    try:
+        spr = (await s.execute(text("""
+            SELECT side, point FROM odds_snapshots
+            WHERE game_id=:g AND market_type='spreads' AND captured_at <= :t
+            ORDER BY captured_at DESC LIMIT 4"""),
+            {"g": ctx["id"], "t": ctx["start_time"]})).mappings().all()
+        by_side = {r["side"]: r["point"] for r in spr if r["point"] is not None}
+        home_spr = by_side.get("home")
+        if home_spr is not None:
+            side_spr = float(home_spr) if ctx["team_abbr"] == ctx["home"] else -float(home_spr)
+            blow = B.blowout_minutes_factor(min_mu, side_spr)
+            if abs(blow - 1.0) >= 0.005:
+                m_fac *= blow
+                flags.append(f"BLOWOUT MINUTES x{blow:.3f} (spread {side_spr:+.1f})")
+    except Exception as e:
+        log.debug("blowout minutes skipped: %s", e)
 
     # opponent: stat allowed per team-game vs league average (with 120-day fallback early in season)
     opp = (await s.execute(text(f"""
@@ -251,7 +277,7 @@ async def _nba(s: AsyncSession, ctx: dict, player_id: int, expr: str, family: st
 
     wwf_rate, wwf_min, usage_note, mate_games = await _nba_usage_shift(s, ctx, player_id, col)
     u_fac = 1.0
-    from app.engine.adjust import adjusted_enabled   # same switch as the adjustment layer: teammates-out boosts are off by default
+    from app.engine.adjust import adjusted_enabled   # same switch as the adjustment layer (on by default; ADJUSTED_PROJECTIONS=0 kills)
     if usage_note and adjusted_enabled():
         # Avoid double counting: if recent games were ALREADY played without the teammate, the
         # EWMA baseline has partly absorbed the shift.

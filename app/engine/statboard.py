@@ -303,6 +303,15 @@ async def _nba(s, as_of: datetime | None = None) -> list[dict]:
     lg_pace = float(poss.mean()) if len(poss) else None
     cvs = {st: _league_cv(logs, st, 10) for st in stats + ["minutes"]}
     status = _status_map(inj)
+    # Late inactive / confirmed starter override from ESPN pre-game lineups (skipped in walk-forward backtests).
+    live_starter: dict[int, bool] = {}
+    if as_of is None:
+        from app.engine.adjust import live_lineup_overrides
+        for pid, info in (await live_lineup_overrides(s, now_)).items():
+            if info.get("status"):
+                status[pid] = (info["status"], info["source"])
+            if info.get("starter") is not None:
+                live_starter[pid] = bool(info["starter"])
     anchor = _anchor_map(anchors)
     lines = await _game_lines(s, games, now_)
     tt = await _team_totals(s, "NBA", now_, season)
@@ -338,20 +347,11 @@ async def _nba(s, as_of: datetime | None = None) -> list[dict]:
                 if len(h) < (1 if n_cur else 3) or (pd.Timestamp(g.start_time).date() - h.game_date.max()).days > 240:
                     continue
 
-                # Exclude brief injury-exit cameos when estimating rotation minutes.
-                rot = h[h.minutes >= 8.0] if (h.minutes >= 8.0).sum() >= 3 else h
-                mins = rot.minutes.to_numpy(float)
-                w_min = B.ewm_weights(len(rot), TUNE["min_hl"])
-                min_mu, sd_min_raw = B.ewm_mean_std(mins, TUNE["min_hl"])
-
-                # Starter-aware prior: if the player started most recent games, lean on starter-only minutes
-                # so bench DNPs / late-garbage minutes don't drag a confirmed starter toward 22.
-                if USE_STARTER_MIN and "starter" in rot.columns:
-                    started = rot[rot.starter.fillna(False).astype(bool)]
-                    start_rate = float(rot.starter.fillna(False).astype(bool).tail(8).mean()) if len(rot) else 0.0
-                    if len(started) >= 3 and start_rate >= 0.6:
-                        st_mu, _ = B.ewm_mean_std(started.minutes.to_numpy(float), TUNE["min_hl"])
-                        min_mu = B.shrink(st_mu, len(started), min_mu, 4.0)
+                starters = h.starter.fillna(False).astype(bool).to_numpy() if USE_STARTER_MIN and "starter" in h.columns else None
+                min_mu, sd_min_raw, min_flags = B.rotation_minutes(
+                    h.minutes.to_numpy(float), starters,
+                    live_starter=live_starter.get(p.player_id) if USE_STARTER_MIN else None,
+                )
 
                 tg = team_games.get(side, [])
                 mine = cur_games.get(p.player_id, set())
@@ -361,7 +361,9 @@ async def _nba(s, as_of: datetime | None = None) -> list[dict]:
                     if not mine or (played_recent < NBA_MIN_PARTICIPATION and status.get(p.player_id) is None):
                         continue
                 if mine:
-                    hc = rot[rot.game_id.isin(mine)] if len(rot) else h[h.game_id.isin(mine)]
+                    hc = h[h.game_id.isin(mine) & (h.minutes >= 8.0)]
+                    if len(hc) < 2:
+                        hc = h[h.game_id.isin(mine)]
                     if len(hc):
                         cur_mu, _ = B.ewm_mean_std(hc.minutes.to_numpy(float), TUNE["min_hl"])
                         min_mu = B.shrink(cur_mu, len(hc), min_mu, NBA_PRIOR_GAMES)
@@ -374,10 +376,7 @@ async def _nba(s, as_of: datetime | None = None) -> list[dict]:
                 m_fac, _ = B.nba_minutes_factor(bool(r and r.is_b2b), bool(r and r.is_3in4))
                 ln = lines.get(int(g.game_id), {})
                 sp_side = None if ln.get("spread_home") is None else (ln["spread_home"] if side == g.home else -ln["spread_home"])
-                if TUNE["blow_k"] and sp_side is not None:
-                    over = max(0.0, abs(sp_side) - TUNE["blow_thr"])
-                    # Favourites in big spreads lose more garbage-time minutes; dogs a bit less.
-                    m_fac *= max(0.88, 1 - TUNE["blow_k"] * over * (1.0 if sp_side < 0 else 0.6) * min(1.0, min_mu / 34))
+                m_fac *= B.blowout_minutes_factor(min_mu, sp_side, blow_k=TUNE["blow_k"], blow_thr=TUNE["blow_thr"])
 
                 env_f = 1.0
                 if TUNE["env_beta"] and ln.get("total") and side in tt and lg_tot:

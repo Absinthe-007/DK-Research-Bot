@@ -13,7 +13,7 @@ Rules that keep the original projections intact:
 
 What the original stat board already does (so this doesn't double count): it drops Out players and applies a
 per-minute usage shift for the single biggest absence. It does not give teammates extra minutes and it does not
-shift NFL target/carry share, which is what this layer adds. Kill switch: ADJUSTED_PROJECTIONS=0 (the layer is on by default).
+shift NFL target/carry share, which is what this layer adds. Kill switch: ADJUSTED_PROJECTIONS=0.
 """
 from __future__ import annotations
 
@@ -40,6 +40,7 @@ NFL_CARRY_STATS = ("carries", "rush_yds", "rush_tds")
 # bench players absorb more. Dec 2026: cut pass-through from 0.7 -> 0.4 after the 0.7 boost looked too high vs graded MAE.
 NBA_ELASTICITY = 0.4
 NBA_MIN_CAP = 40.0
+NBA_MAX_FACTOR = 1.35
 NFL_TARGET_CAP, NFL_CARRY_CAP = 0.45, 0.70
 # NFL defaults are deliberately conservative and UNTUNED: backups below MIN_SHARE absorb some vacated volume that this
 # model can't see, so only 55% of the extra share is passed through and the factor is capped at 1.35.
@@ -49,6 +50,10 @@ MIN_SHARE = 0.02            # ignore NFL players with less than 2% of the team's
 MIN_FACTOR_CHANGE = 0.01
 LIVE_STATUS = {"INACTIVE": "Out", "ACTIVE": "Active"}
 
+# Default ON (minutes v2). Explicit 0/false/off disables; empty/unset keeps the layer on.
+_OFF = frozenset({"0", "false", "no", "off"})
+_ON = frozenset({"1", "true", "yes", "on"})
+
 
 def usage_pool(mine: list[tuple], idx: int) -> list[tuple]:
     """Players whose volume (targets idx=2, carries idx=3) is redistributed. Rows are (name_key, pos, targets, carries)."""
@@ -56,8 +61,13 @@ def usage_pool(mine: list[tuple], idx: int) -> list[tuple]:
 
 
 def adjusted_enabled() -> bool:
-    """OFF by default (Dec 2026: the teammates-out boost was judged too high). Set ADJUSTED_PROJECTIONS to 1 / true / on to re-enable."""
-    return os.environ.get("ADJUSTED_PROJECTIONS", "").strip().lower() in ("1", "true", "yes", "on")
+    """ON by default after the Dec 2026 minutes v2 slice (elasticity lowered). Set ADJUSTED_PROJECTIONS=0 to disable."""
+    raw = os.environ.get("ADJUSTED_PROJECTIONS", "1").strip().lower()
+    if raw in _OFF:
+        return False
+    if raw in _ON or raw == "":
+        return True
+    return True
 
 
 # ------------------------------------------------------------------ pure core
@@ -136,6 +146,28 @@ async def _live_status(s, now: datetime) -> dict[str, str]:
     return {nk: LIVE_STATUS[st] for nk, st in rows if st in LIVE_STATUS}
 
 
+async def live_lineup_overrides(s, now: datetime) -> dict[int, dict]:
+    """player_id -> {status, starter, source} from pre-game / live ESPN lineups (late inactive override)."""
+    rows = (await s.execute(text("""
+        SELECT DISTINCT ON (p.id) p.id AS player_id, ll.status, ll.starter
+        FROM nba_live_lineup ll
+        JOIN players p ON p.sport = 'NBA' AND p.name_key = ll.name_key
+        WHERE ll.updated_at > CAST(:now AS timestamptz) - interval '5 hours'
+          AND ll.game_status IN (1, 2) AND ll.name_key IS NOT NULL
+        ORDER BY p.id, ll.updated_at DESC"""), {"now": now})).mappings().all()
+    out: dict[int, dict] = {}
+    for r in rows:
+        mapped = LIVE_STATUS.get(str(r["status"] or "").upper())
+        if mapped is None and r["starter"] is None:
+            continue
+        out[int(r["player_id"])] = {
+            "status": mapped,                                 # Out | Active | None
+            "starter": None if r["starter"] is None else bool(r["starter"]),
+            "source": "live_lineup",
+        }
+    return out
+
+
 async def _stat_rows(s, sport: str, game_id: int) -> list[dict]:
     return [dict(r) for r in (await s.execute(text(
         "SELECT player_id, stat, mean, lo, hi FROM stat_projections WHERE sport = :sp AND game_id = :g"),
@@ -173,8 +205,10 @@ async def _build_nba(s, now: datetime, hours: float) -> list[dict]:
                 base.update({pid: float(m) for pid, m in rec if m is not None and float(m) >= 8.0})
             if len(base) < 5:
                 continue
-            shifts = conditional_multipliers(base, {pid: st[0] for pid, st in statuses.items()}, cap=NBA_MIN_CAP,
-                                             elasticity=NBA_ELASTICITY)
+            shifts = conditional_multipliers(
+                base, {pid: st[0] for pid, st in statuses.items()},
+                cap=NBA_MIN_CAP, hi=NBA_MAX_FACTOR, elasticity=NBA_ELASTICITY,
+            )
             team_rows = [r for r in stat_rows if r["player_id"] in base]
             out += build_rows(g["game_id"], "NBA", shifts, team_rows, NBA_SCALED, statuses, base)
     return out

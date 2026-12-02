@@ -145,6 +145,66 @@ def nba_minutes_factor(
     return f, flags
 
 
+def rotation_minutes(
+    minutes: np.ndarray,
+    starters: np.ndarray | None = None,
+    *,
+    cameo_floor: float = 8.0,
+    min_rot: int = 3,
+    start_rate_thr: float = 0.6,
+    lookback: int = 8,
+    k: float = 4.0,
+    live_starter: bool | None = None,
+    typical_starter_mpg: float = 32.0,
+    typical_bench_cap: float = 28.0,
+) -> tuple[float, float, list[str]]:
+    """Starter/bench-aware minutes prior for tonight.
+
+    1. Drop sub-`cameo_floor` injury-exit cameos when enough longer games exist.
+    2. If the player usually starts, shrink toward starter-only MPG.
+    3. Pre-game confirmed lineup (`live_starter`) nudges the prior: True -> lean starter,
+       False -> soft-cap toward a bench role.
+    """
+    flags: list[str] = []
+    x = np.asarray(minutes, float)
+    if len(x) == 0:
+        return float("nan"), float("nan"), flags
+    rot = x[x >= cameo_floor] if (x >= cameo_floor).sum() >= min_rot else x
+    min_mu, sd_raw = ewm_mean_std(rot)
+    st = None if starters is None else np.asarray(starters, bool)
+    if st is not None and len(st) == len(x):
+        rot_mask = x >= cameo_floor if (x >= cameo_floor).sum() >= min_rot else np.ones(len(x), bool)
+        st_rot = st[rot_mask]
+        mins_rot = x[rot_mask]
+        start_rate = float(st_rot[-lookback:].mean()) if len(st_rot) else 0.0
+        starter_mins = mins_rot[st_rot]
+        if len(starter_mins) >= min_rot and start_rate >= start_rate_thr:
+            st_mu, _ = ewm_mean_std(starter_mins)
+            min_mu = shrink(st_mu, len(starter_mins), min_mu, k)
+            flags.append(f"STARTER PRIOR ({start_rate:.0%} recent starts) -> {min_mu:.1f} mpg")
+    if live_starter is True:
+        before = min_mu
+        min_mu = shrink(max(min_mu, typical_starter_mpg), 3.0, min_mu, 2.0)
+        flags.append(f"CONFIRMED STARTER tonight ({before:.1f} -> {min_mu:.1f})")
+    elif live_starter is False and min_mu == min_mu:
+        before = min_mu
+        min_mu = min(min_mu, shrink(min(min_mu, typical_bench_cap), 2.0, min_mu, 3.0))
+        if abs(min_mu - before) >= 0.5:
+            flags.append(f"CONFIRMED BENCH tonight ({before:.1f} -> {min_mu:.1f})")
+    return float(min_mu), float(sd_raw) if sd_raw == sd_raw else 0.0, flags
+
+
+def blowout_minutes_factor(
+    proj_min: float, spread_for_side: float | None, *, blow_k: float = 0.008, blow_thr: float = 7.0,
+) -> float:
+    """Haircut rotation minutes when the DK spread implies garbage time. Favourites lose more."""
+    if not blow_k or spread_for_side is None or proj_min <= 0:
+        return 1.0
+    over = max(0.0, abs(spread_for_side) - blow_thr)
+    weight = 1.0 if spread_for_side < 0 else 0.6
+    return float(max(0.88, 1.0 - blow_k * over * weight * min(1.0, proj_min / 34.0)))
+
+
 def with_without_factor(rate_with: float, n_with: int, rate_without: float, n_without: int,
                         k: float = 6.0) -> float:
     """Usage-redistribution multiplier when a teammate is OUT, from the player's own per-minute
