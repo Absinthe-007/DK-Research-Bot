@@ -36,15 +36,14 @@ log = logging.getLogger(__name__)
 NBA_SCALED = ("minutes", "pts", "reb", "ast", "fg3m", "stl", "blk", "tov", "pra")
 NFL_TARGET_STATS = ("targets", "receptions", "rec_yds", "rec_tds")
 NFL_CARRY_STATS = ("carries", "rush_yds", "rush_tds")
-# NBA: proportional redistribution lifts starters too much (a 34-min star out gives a 30-min starter ~+7 min); in practice bench
-# players absorb more than their proportional share. 70% pass-through is a conservative, UNTUNED default.
-NBA_ELASTICITY = 0.7
+# NBA: proportional redistribution lifts starters too much (a 34-min star out gives a 30-min starter ~+7 min); in practice
+# bench players absorb more. Dec 2026: cut pass-through from 0.7 -> 0.4 after the 0.7 boost looked too high vs graded MAE.
+NBA_ELASTICITY = 0.4
 NBA_MIN_CAP = 40.0
 NFL_TARGET_CAP, NFL_CARRY_CAP = 0.45, 0.70
 # NFL defaults are deliberately conservative and UNTUNED: backups below MIN_SHARE absorb some vacated volume that this
-# model can't see, so only 70% of the extra share is passed through and the factor is capped at 1.4. Use compare_report
-# on graded games to decide whether to loosen them.
-NFL_ELASTICITY, NFL_MAX_FACTOR = 0.7, 1.4
+# model can't see, so only 55% of the extra share is passed through and the factor is capped at 1.35.
+NFL_ELASTICITY, NFL_MAX_FACTOR = 0.55, 1.35
 CARRY_EXCLUDED_POS = ("QB",)   # a QB's rushing doesn't grow when a RB is out, so QBs stay out of the carry pool
 MIN_SHARE = 0.02            # ignore NFL players with less than 2% of the team's targets / carries
 MIN_FACTOR_CHANGE = 0.01

@@ -86,17 +86,20 @@ NFL_MIN_TEAM_GP, NFL_ROLE_WINDOW = 2, 3   # NFL: must show up in one of the team
 TUNE = dict(
     rate_hl=4.0,        # recency half-life (games) for per-minute rates; per-stat overrides below
     min_hl=4.0,         # half-life for minutes
-    env_beta=0.0,       # exponent on (DK game total / team's usual game total)
+    env_beta=0.0,       # exponent on (DK game total / team's usual game total); kept off (small Nov A/B)
     pace_w=0.5,         # weight on the box-score pace factor (kept alongside the total)
-    blow_k=0.0,         # minutes lost per point of spread beyond blow_thr (starters), fraction
+    blow_k=0.008,       # minutes lost per point of spread beyond blow_thr (starters), fraction
     blow_thr=7.0,
     bias_pts=0.0,       # fraction of the persistent over-projection removed
+    stat_hl=1,          # use per-stat half-lives (noisy counting stats keep longer memory)
+    starter_min_prior=1,  # blend recent starter-only minutes when the player usually starts
 )
 TUNE.update(_json.loads(_os.environ.get("STATBOARD_TUNE", "{}")))
 # noisy efficiency stats deserve a longer memory than minutes/usage
 STAT_HL = {"fg3m": 10.0, "stl": 14.0, "blk": 14.0, "tov": 10.0, "ast": 7.0, "reb": 7.0, "pts": 6.0, "pra": 6.0}
 STAT_HL.update({k[3:]: v for k, v in TUNE.items() if k.startswith("hl_")})
 USE_STAT_HL = bool(TUNE.get("stat_hl", 0))
+USE_STARTER_MIN = bool(TUNE.get("starter_min_prior", 0))
 
 
 async def _game_lines(s, games: pd.DataFrame, now: datetime) -> dict:
@@ -278,7 +281,7 @@ async def _nba(s, as_of: datetime | None = None) -> list[dict]:
     now_ = as_of or datetime.now(timezone.utc)
     logs = pd.DataFrame((await s.execute(text("""
         SELECT player_id, game_id, game_date, season, team_abbr, opp_abbr,
-               minutes, pts, reb, ast, fg3m, stl, blk, tov, fga, fta, oreb
+               starter, minutes, pts, reb, ast, fg3m, stl, blk, tov, fga, fta, oreb
         FROM nba_player_gamelogs
         WHERE (player_id = ANY(:p) OR game_date > CAST(:now AS date) - 120)
           AND game_date < CAST(:now AS date)
@@ -335,9 +338,20 @@ async def _nba(s, as_of: datetime | None = None) -> list[dict]:
                 if len(h) < (1 if n_cur else 3) or (pd.Timestamp(g.start_time).date() - h.game_date.max()).days > 240:
                     continue
 
-                mins = h.minutes.to_numpy(float)
-                w_min = B.ewm_weights(len(h), TUNE["min_hl"])
+                # Exclude brief injury-exit cameos when estimating rotation minutes.
+                rot = h[h.minutes >= 8.0] if (h.minutes >= 8.0).sum() >= 3 else h
+                mins = rot.minutes.to_numpy(float)
+                w_min = B.ewm_weights(len(rot), TUNE["min_hl"])
                 min_mu, sd_min_raw = B.ewm_mean_std(mins, TUNE["min_hl"])
+
+                # Starter-aware prior: if the player started most recent games, lean on starter-only minutes
+                # so bench DNPs / late-garbage minutes don't drag a confirmed starter toward 22.
+                if USE_STARTER_MIN and "starter" in rot.columns:
+                    started = rot[rot.starter.fillna(False).astype(bool)]
+                    start_rate = float(rot.starter.fillna(False).astype(bool).tail(8).mean()) if len(rot) else 0.0
+                    if len(started) >= 3 and start_rate >= 0.6:
+                        st_mu, _ = B.ewm_mean_std(started.minutes.to_numpy(float), TUNE["min_hl"])
+                        min_mu = B.shrink(st_mu, len(started), min_mu, 4.0)
 
                 tg = team_games.get(side, [])
                 mine = cur_games.get(p.player_id, set())
@@ -347,9 +361,14 @@ async def _nba(s, as_of: datetime | None = None) -> list[dict]:
                     if not mine or (played_recent < NBA_MIN_PARTICIPATION and status.get(p.player_id) is None):
                         continue
                 if mine:
-                    hc = h[h.game_id.isin(mine)]
-                    cur_mu, _ = B.ewm_mean_std(hc.minutes.to_numpy(float), TUNE["min_hl"])
-                    min_mu = B.shrink(cur_mu, len(hc), min_mu, NBA_PRIOR_GAMES)
+                    hc = rot[rot.game_id.isin(mine)] if len(rot) else h[h.game_id.isin(mine)]
+                    if len(hc):
+                        cur_mu, _ = B.ewm_mean_std(hc.minutes.to_numpy(float), TUNE["min_hl"])
+                        min_mu = B.shrink(cur_mu, len(hc), min_mu, NBA_PRIOR_GAMES)
+
+                # Keep rate history on the full lookback (including short stints) for per-minute rates.
+                mins = h.minutes.to_numpy(float)
+                w_min = B.ewm_weights(len(h), TUNE["min_hl"])
 
                 r = rest_of.get((g.game_id, side))
                 m_fac, _ = B.nba_minutes_factor(bool(r and r.is_b2b), bool(r and r.is_3in4))
@@ -357,6 +376,7 @@ async def _nba(s, as_of: datetime | None = None) -> list[dict]:
                 sp_side = None if ln.get("spread_home") is None else (ln["spread_home"] if side == g.home else -ln["spread_home"])
                 if TUNE["blow_k"] and sp_side is not None:
                     over = max(0.0, abs(sp_side) - TUNE["blow_thr"])
+                    # Favourites in big spreads lose more garbage-time minutes; dogs a bit less.
                     m_fac *= max(0.88, 1 - TUNE["blow_k"] * over * (1.0 if sp_side < 0 else 0.6) * min(1.0, min_mu / 34))
 
                 env_f = 1.0

@@ -29,7 +29,7 @@ from app.engine.distributions import (
 )
 
 log = logging.getLogger(__name__)
-MODEL_VERSION = "v2.1"
+MODEL_VERSION = "v2.2"
 LOOKBACK = 25
 MIN_GAMES = 5
 
@@ -187,7 +187,7 @@ async def team_rest(s: AsyncSession, game_id: int, team_abbr: str) -> dict | Non
 async def _nba(s: AsyncSession, ctx: dict, player_id: int, expr: str, family: str) -> Projection:
     col = stat_sql(expr, NBA_COLS, "g")
     hist = (await s.execute(text(f"""
-        SELECT g.game_id, g.game_date, g.minutes, {col} AS v
+        SELECT g.game_id, g.game_date, g.minutes, COALESCE(g.starter, false) AS starter, {col} AS v
         FROM nba_player_gamelogs g
         WHERE g.player_id=:p AND g.minutes > 0 AND g.game_date < :d
         ORDER BY g.game_date DESC LIMIT :n"""),
@@ -197,6 +197,7 @@ async def _nba(s: AsyncSession, ctx: dict, player_id: int, expr: str, family: st
 
     mins = np.array([h.minutes for h in hist], float)
     vals = np.array([h.v for h in hist], float)
+    starters = np.array([bool(h.starter) for h in hist], bool)
     flags: list[str] = []
 
     # per-minute rate x minutes decouples role (minutes) from efficiency (rate)
@@ -204,6 +205,13 @@ async def _nba(s: AsyncSession, ctx: dict, player_id: int, expr: str, family: st
     # Exclude brief injury-exit cameos (< 8 mins) when estimating normal rotation minutes if enough games exist
     rot_mins = mins[mins >= 8.0] if (mins >= 8.0).sum() >= MIN_GAMES else mins
     min_mu, sd_min_raw = B.ewm_mean_std(rot_mins)
+    # Starter-aware prior: habitual starters use starter-only minutes so bench/garbage games don't drag MPG down
+    start_rate = float(starters[-8:].mean()) if len(starters) else 0.0
+    starter_mins = mins[starters]
+    if len(starter_mins) >= 3 and start_rate >= 0.6:
+        st_mu, _ = B.ewm_mean_std(starter_mins)
+        min_mu = B.shrink(st_mu, len(starter_mins), min_mu, 4.0)
+        flags.append(f"STARTER MINUTES prior ({start_rate:.0%} recent starts) -> {min_mu:.1f} mpg")
 
     rest = await team_rest(s, ctx["id"], ctx["team_abbr"]) or {}
     m_fac, f = B.nba_minutes_factor(rest.get("is_b2b", False), rest.get("is_3in4", False))

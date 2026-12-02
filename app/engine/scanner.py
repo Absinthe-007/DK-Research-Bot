@@ -16,7 +16,7 @@ from app.db.base import session_scope
 from app.db.models import Edge
 from app.db.models import Projection as ProjRow
 from app.engine.calibration import apply_shrink
-from app.engine.shrink_fit import current_shrink
+from app.engine.shrink_fit import current_calibrator, current_shrink
 from app.engine.distributions import market_implied_mean, prob_over_under, refit_at_mean
 from app.engine.ev import screen
 from app.engine.kelly import BetCandidate, allocate
@@ -156,6 +156,11 @@ async def scan(sport: str) -> int:
                 calib.setdefault(m, float(np.clip(np.median(pooled), 0.8, 1.25)))
 
         # ---- pass 2: blend, evaluate every line
+        # Fit honesty shrink + ProbCalibrator once per scan from the graded ledger.
+        shrink = await current_shrink(s)
+        calibrator = await current_calibrator(s)
+        log.info("%s scan using shrink=%.2f calibrator_fitted=%s", sport, shrink, calibrator.fitted)
+
         results = []
         for ck, entries in by_player.items():
             proj = proj_cache.get(ck)
@@ -186,6 +191,7 @@ async def scan(sport: str) -> int:
             if anchored is not None:     # store the distribution actually used before scoring lines
                 proj.dist, proj.mean, proj.std = anchored, anchored.mean, anchored.std
 
+            thr = st.edge_threshold_for(ck[2])
             for kind, line, sides in entries:
                 # Use empirical-blended probabilities for standard O/U lines, pure parametric for alt ladders
                 if kind == "ou":
@@ -202,12 +208,18 @@ async def scan(sport: str) -> int:
                 else:
                     fair = [None, None]
 
-                for row, p_win, f in ((over, over_p, fair[0]), (under, under_p, fair[1])):
+                for row, p_win_raw, f in ((over, over_p, fair[0]), (under, under_p, fair[1])):
                     if row is None:
                         continue
                     is_est = bool(row.get("price_estimated"))
-                    flags = proj.flags + (["DK PRICE NOT PUBLISHED - assumed -115, check the app"] if is_est else [])
-                    res = screen(row["side"], line, row["price"], p_win, push, f, st.edge_threshold, flags)
+                    flags = list(proj.flags)
+                    if is_est:
+                        flags.append("DK PRICE NOT PUBLISHED - assumed -115, check the app")
+                    # Calibrate stated win chance toward graded hit rates before edge / flagging.
+                    p_win = float(calibrator.predict(p_win_raw))
+                    if abs(p_win - p_win_raw) >= 0.005:
+                        flags.append(f"CALIBRATED {p_win_raw:.3f} -> {p_win:.3f}")
+                    res = screen(row["side"], line, row["price"], p_win, push, f, thr, flags)
                     if kind == "alt":
                         # one-sided ladders carry a bigger, unknowable hold -> stricter bar + price band
                         res.flagged = (
@@ -218,6 +230,17 @@ async def scan(sport: str) -> int:
                         res.flagged = False   # projected and shown, but not a play (poor graded record)
                     if anchored is None or proj.inputs.get("suppressed") or is_est:
                         res.flagged = False   # no market anchor / implausible gap / fake price: informational only
+                    # Honesty gate: after shrink toward fair, claimed edge must still clear min_honest_edge.
+                    if res.flagged:
+                        ref = (res.fair_prob if res.fair_prob is not None
+                               else res.model_prob - res.edge)
+                        honest_p = apply_shrink(res.model_prob, ref, shrink)
+                        honest_edge = honest_p - ref
+                        if honest_edge < st.min_honest_edge:
+                            res.flagged = False
+                            res.flags = res.flags + [
+                                f"HONEST EDGE TOO SMALL ({honest_edge:.3f} < {st.min_honest_edge:.3f})"
+                            ]
                     results.append((proj, row, kind, res))
 
         # ---- persist projections + edges (latest scan only)
@@ -256,9 +279,8 @@ async def scan(sport: str) -> int:
 
         flagged = [r for r in results if r[3].flagged]
         # Size stakes on the HONEST chance (claimed gap shrunk toward the fair price by what graded picks have
-        # delivered); flagging and the stored ledger keep the raw numbers. Bets whose honest EV is <= 0 get no stake.
-        shrink = await current_shrink(s)
-        log.info("%s Kelly sizing on shrunk probabilities (shrink %.2f)", sport, shrink)
+        # delivered). Bets whose honest EV is <= 0 get no stake.
+        log.info("%s Kelly sizing on shrunk probabilities (shrink %.2f, %d flagged)", sport, shrink, len(flagged))
         sizing = allocate(
             [BetCandidate(str(i), p.game_id,
                           apply_shrink(r.model_prob, r.model_prob - r.edge, shrink), r.price, r.push_prob)

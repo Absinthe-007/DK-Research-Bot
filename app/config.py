@@ -9,30 +9,50 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 MODEL_WEIGHT_BY_MARKET: dict[str, float] = {
     # NBA high-liquidity scoring markets (lean heavily on DraftKings anchor)
     "player_points": 0.20,
-    "player_points_rebounds_assists": 0.25,
-    "player_points_rebounds": 0.25,
-    "player_points_assists": 0.25,
-    "player_rebounds_assists": 0.45,
+    "player_points_rebounds_assists": 0.20,
+    "player_points_rebounds": 0.20,
+    "player_points_assists": 0.20,
+    "player_rebounds_assists": 0.40,
     # NBA counting & peripheral markets (model rate x minutes adds strong signal)
-    "player_assists": 0.55,
+    "player_assists": 0.45,
     "player_rebounds": 0.50,
-    "player_threes": 0.55,
+    "player_threes": 0.45,
     "player_steals": 0.55,
     "player_blocks": 0.50,
     "player_steals_blocks": 0.50,
     "player_turnovers": 0.45,
     # NFL markets
     "player_pass_yds": 0.25,
-    "player_rush_yds": 0.30,
-    "player_reception_yds": 0.55,
-    "player_receptions": 0.50,
+    "player_rush_yds": 0.25,
+    "player_reception_yds": 0.60,
+    "player_receptions": 0.55,
     "player_pass_completions": 0.40,
-    "player_pass_attempts": 0.35,
-    "player_rush_attempts": 0.35,
+    "player_pass_attempts": 0.25,
+    "player_rush_attempts": 0.25,
     "player_pass_tds": 0.45,
     "player_pass_interceptions": 0.45,
-    "player_rush_reception_yds": 0.35,
+    "player_rush_reception_yds": 0.30,
 }
+
+# Graded ledger (Dec 2026): these O/U markets burned units; still projected on the board, never auto-flagged.
+NO_FLAG_MARKETS_DEFAULT: tuple[str, ...] = (
+    "player_assists",
+    "player_threes",
+    "player_points_assists",
+    "player_points_rebounds",
+    "player_points_rebounds_assists",
+    "player_rebounds_assists",
+    "player_pass_attempts",
+    "player_rush_attempts",
+    "player_rush_yds",
+)
+
+# Markets where the graded record supports a lower edge bar (points + NFL receiving).
+PREFERRED_MARKETS_DEFAULT: tuple[str, ...] = (
+    "player_points",
+    "player_reception_yds",
+    "player_receptions",
+)
 
 
 class Settings(BaseSettings):
@@ -47,10 +67,12 @@ class Settings(BaseSettings):
     odds_api_min_remaining: int = 60            # stop calling once the account balance falls to this reserve
     odds_api_min_refetch_minutes: int = 120     # don't re-pull the same game's props more often than this
 
-    # Raised from 0.035: 3-5 pt gaps sit inside the model's own error, and the graded record (51% hit vs 59% expected)
-    # shows the small-gap plays are not beating DraftKings' margin. The by-gap table on the dashboard shows whether
-    # bigger gaps pay more; lower this again only if they do not.
+    # Default flag bar. Preferred markets use preferred_edge_threshold; alt lines use alt_edge_threshold.
+    # Graded record: raw 8%+ edges were not +EV after juice; honesty-shrunk edge is the real gate.
     edge_threshold: float = 0.08
+    preferred_edge_threshold: float = 0.05
+    # After isotonic/Platt + honesty shrink, require at least this much edge vs fair to flag.
+    min_honest_edge: float = 0.02
 
     # Final projection = MODEL_WEIGHT * model mean + (1 - MODEL_WEIGHT) * market-implied mean.
     # Sports-betting markets are sharp; an un-anchored box-score model disagrees with DK by
@@ -60,9 +82,9 @@ class Settings(BaseSettings):
 
     # One-sided "milestone" alt lines (e.g. 25+ points) are only flagged inside this price band:
     # deep tails are where any model's error is largest relative to the price.
-    # Markets that are still projected (stat board) but never flagged as plays. As of Nov 30 2026 these ran
-    # ~46-47% (about -13% ROI) over 200+ picks each; review again once more data is in.
-    no_flag_markets: tuple[str, ...] = ("player_assists", "player_threes")
+    # Markets that are still projected (stat board) but never flagged as plays.
+    no_flag_markets: tuple[str, ...] = NO_FLAG_MARKETS_DEFAULT
+    preferred_markets: tuple[str, ...] = PREFERRED_MARKETS_DEFAULT
 
     max_model_market_gap: float = 0.30
     alt_edge_threshold: float = 0.10
@@ -73,6 +95,11 @@ class Settings(BaseSettings):
     max_stake_pct: float = 0.02
     max_total_exposure_pct: float = 0.10
     bankroll: float = 1000.0
+
+    # Fit isotonic/Platt on graded picks and apply before edge/Kelly. Off only for debugging.
+    use_prob_calibrator: bool = True
+    calibrator_method: str = "isotonic"
+    calibrator_min_n: int = 80
 
     @field_validator("database_url", mode="before")
     @classmethod
@@ -90,9 +117,15 @@ class Settings(BaseSettings):
         w = MODEL_WEIGHT_BY_MARKET.get(market_key, self.model_weight)
         return float(min(1.0, max(0.0, w)))
 
+    def edge_threshold_for(self, market_key: str) -> float:
+        """Lower bar for markets that have graded +EV; default otherwise."""
+        if market_key in self.preferred_markets:
+            return float(self.preferred_edge_threshold)
+        return float(self.edge_threshold)
+
     @property
     def user_agent(self) -> str:
-        return f"dk-research-bot/2.1 (+{self.contact_email})"
+        return f"dk-research-bot/2.2 (+{self.contact_email})"
 
 
 @lru_cache

@@ -17,6 +17,13 @@ def test_flag_defaults_off_and_is_opt_in(monkeypatch):
         assert not adj.adjusted_enabled()
 
 
+def test_elasticity_defaults_are_conservative():
+    # Dec 2026 accuracy slice: lower pass-through after 0.7 looked too hot on graded MAE
+    assert 0.3 <= adj.NBA_ELASTICITY <= 0.5
+    assert 0.45 <= adj.NFL_ELASTICITY <= 0.65
+    assert adj.NFL_MAX_FACTOR <= 1.4
+
+
 def test_healthy_roster_is_a_noop():
     out = adj.conditional_multipliers({1: 30.0, 2: 25.0}, {})
     assert all(s.factor == 1.0 and s.p_active == 1.0 for s in out.values())
