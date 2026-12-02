@@ -56,7 +56,11 @@ button{font:inherit;color:inherit;cursor:pointer}
 .accbtn:hover{border-color:var(--accent);color:var(--accent);transform:translateY(-1px)}
 .iconbtn{width:38px;height:38px;border-radius:50%;background:var(--panel);border:1px solid var(--line);color:var(--muted);transition:border-color .15s,color .15s}
 .iconbtn:hover{border-color:var(--accent);color:var(--accent)}
-.hero-line{height:3px;width:120px;margin:4px 0 14px;border-radius:3px;background:linear-gradient(90deg,var(--accent),transparent);transform-origin:left;animation:pulseLine 2.8s ease-in-out infinite}
+.hero-line{height:3px;width:120px;margin:4px 0 10px;border-radius:3px;background:linear-gradient(90deg,var(--accent),transparent);transform-origin:left;animation:pulseLine 2.8s ease-in-out infinite}
+.verstrip{margin:0 0 14px;padding:10px 14px;border-radius:12px;border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));
+  background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 18%,var(--panel)),var(--panel));
+  font:600 13px/1.35 var(--body);color:var(--text);animation:rise .5s .05s ease both}
+.verstrip b{color:var(--accent);font-family:var(--head);font-weight:400;letter-spacing:.04em}
 
 /* ---------- scoreboard tiles ---------- */
 .sec{display:flex;align-items:baseline;justify-content:space-between;margin:26px 0 10px}
@@ -232,6 +236,7 @@ footer .rg{margin-top:6px}
     </div>
   </header>
   <div class="hero-line" aria-hidden="true"></div>
+  <div class="verstrip" id="verstrip">Accuracy model <b>v2.4</b> · NFL share×eff, CLV gate, matchups, return-ramp minutes · board rebuilt on each refresh</div>
 
   <details class="guide"><summary>New to this? How to read the page</summary>
     <dl>
@@ -710,6 +715,8 @@ fetch("data/board.json?" + Date.now()).then(r => r.json()).then(b => {
     SPORT = "NFL"; document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x.dataset.s === "NFL"));
   }
   $("#updated").textContent = "Updated " + new Date(b.generated_at).toLocaleString([], {weekday: "short", hour: "numeric", minute: "2-digit"}) + " · projected stat lines for every player";
+  const vs = $("#verstrip");
+  if (vs) vs.innerHTML = `Accuracy model <b>v2.4</b> · live board from ${new Date(b.generated_at).toLocaleString([], {month:"short", day:"numeric", hour:"numeric", minute:"2-digit"})} · hard-refresh if you still see the old look`;
   $("#foot").innerHTML = `<div>Each big number is the player's expected stat for the game; the small number under it is either the DraftKings line (▲ means the projection is above it) or the likely range (20th–80th percentile). Built from recent box scores weighted toward the last few games, adjusted for opponent, pace, rest, teammates out and weather.
     <span class="anch">●</span> means a DraftKings line also exists for that stat and is blended in. Click a player for last-5 form, line prices and the model's over/under chance.</div>
     <div>Data: ESPN box scores, rosters, injuries and DraftKings lines via ESPN · NWS / Open-Meteo weather · nflverse. Last jobs: ${(b.last_runs || []).map(r => `${esc(r.job)} ${r.ok ? "✓" : "✗"}`).join(" · ")}</div>
