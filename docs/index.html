@@ -354,6 +354,13 @@ const posGroup = p => SPORT === "NBA" ? (p.pos || "").replace(/[^GFC]/g, "").sli
   (OFF.includes(p.pos) ? (p.pos === "FB" ? "RB" : p.pos === "PK" ? "K" : p.pos) : "DEF");
 
 /* ---------- helpers ---------- */
+function safeHttpUrl(u) {
+  try {
+    const x = new URL(String(u || ""), location.origin);
+    if (x.protocol !== "http:" && x.protocol !== "https:") return "";
+    return x.href;
+  } catch { return ""; }
+}
 const logoUrl = t => `https://a.espncdn.com/i/teamlogos/${SPORT.toLowerCase()}/500/${encodeURIComponent(String(t).toLowerCase())}.png`;
 const logo = (t, cls = "") => `<img class="lg ${cls}" loading="lazy" alt="" src="${esc(logoUrl(t))}" onerror="this.outerHTML='<span class=&quot;lg ph&quot;>${esc(String(t).slice(0, 3))}</span>'">`;
 const spread = v => v == null ? "" : v === 0 ? "PK" : (v > 0 ? "+" : "−") + Math.abs(v);
@@ -405,7 +412,8 @@ function table(players, cols) {
   return `<div class="tw"><table class="t"><tr><th>Player</th>${cols.map(c => `<th data-sort="${c}" class="${c === key && SORT ? "sorted" : ""}" title="Sort by ${esc(S.labels[c] || c)}">${esc(S.labels[c] || c)}</th>`).join("")}</tr>` +
     players.map(p => {
       const k = p.g + ":" + p.id;
-      return `<tr class="p" data-k="${k}"><td class="nm"><img loading="lazy" alt="" src="${esc(p.img || "")}" onerror="this.style.visibility='hidden'">${esc(p.name)}<small>${esc(p.pos || "")}</small>
+      const img = safeHttpUrl(p.img);
+      return `<tr class="p" data-k="${k}"><td class="nm">${img ? `<img loading="lazy" alt="" src="${esc(img)}" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">` : ""}${esc(p.name)}<small>${esc(p.pos || "")}</small>
         ${p.status ? `<span class="tag ${/Out|Doubtful/.test(p.status) ? "red" : ""}" style="margin-left:5px">${esc(p.status[0])}</span>` : ""}</td>
         ${cols.map(c => cell(p, c)).join("")}</tr>` + (OPEN.has(k) ? detailRow(p, cols) : "");
     }).join("") + `</table></div>`;
@@ -728,13 +736,6 @@ function render() {
 
 /* ---------- Picks to take ---------- */
 let COMBOS = null;
-function safeHttpUrl(u) {
-  try {
-    const x = new URL(String(u || ""), location.origin);
-    if (x.protocol !== "http:" && x.protocol !== "https:") return "";
-    return x.href;
-  } catch { return ""; }
-}
 function comboCardsForSport() {
   const all = (COMBOS && COMBOS.cards) || (BOARD && BOARD.combos && BOARD.combos.cards) || [];
   // Prefer the highest-hit lists first so the page leads with what to pick.
