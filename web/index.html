@@ -249,9 +249,9 @@ footer .rg{margin-top:6px}
       <div><h1>DK Research <em>Bot</em></h1><small id="updated">Loading the latest projections…</small></div>
     </div>
     <div class="ctrls">
-      <button type="button" class="accbtn kalshi" id="kalshi" title="Open suggested winners on Kalshi (YES pre-selected)">
+      <button type="button" class="accbtn kalshi" id="kalshi" title="Open the top combo card as one Kalshi multi-leg ticket">
         <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 4h7.2v7.2H4V4zm8.8 0H20v7.2h-7.2V4zM4 12.8h7.2V20H4v-7.2zm8.8 3.6H20V20h-7.2v-3.6z"/></svg>
-        Open suggestions on Kalshi
+        Open combo ticket
       </button>
       <a class="accbtn" href="accuracy.html">Accuracy and teams</a>
       <div class="seg" id="tabs"><button data-s="NBA" class="on">NBA</button><button data-s="NFL">NFL</button></div>
@@ -275,7 +275,7 @@ footer .rg{margin-top:6px}
   <div class="sec" style="margin-top:6px"><h2>Today's slate</h2><span class="hint" id="slatehint"></span></div>
   <div class="board" id="slate"></div>
 
-  <div class="sec"><h2>Kalshi combo cards</h2><span class="hint">Highest-probability player props from this board · Add opens Kalshi with YES selected · confirm each ticket there</span></div>
+  <div class="sec"><h2>Kalshi combo cards</h2><span class="hint">Highest-probability player props from this board · Open builds one multi-leg combo ticket on Kalshi</span></div>
   <div class="combos" id="combos"></div>
 
   <div class="sec"><h2>Scorecard</h2><span class="hint">Last 30 days, checked against final box scores</span></div>
@@ -727,22 +727,55 @@ function render() {
 }
 
 /* ---------- Kalshi combo cards (player props + winners) ---------- */
-let COMBOS = null, COMBO_SAFE_URLS = [];
-function openKalshiUrls(urls) {
-  const list = (urls || []).filter(Boolean);
-  if (!list.length) { window.open(SPORT === "NFL" ? "https://kalshi.com/hubs/nfl" : "https://kalshi.com/hubs/nba", "_blank", "noopener"); return; }
-  list.forEach((u, i) => setTimeout(() => window.open(u, "_blank", "noopener"), i * 350));
-}
+let COMBOS = null, COMBO_SAFE_LEGS = [];
 function comboCardsForSport() {
   const all = (COMBOS && COMBOS.cards) || (BOARD && BOARD.combos && BOARD.combos.cards) || [];
   if (SPORT === "NBA") return all.filter(c => /^NBA/i.test(c.title));
   return all.filter(c => /TNF|Sunday|MNF|NFL/i.test(c.title));
 }
+function comboLegsPayload(legs) {
+  return (legs || []).map(l => ({
+    market_ticker: l.market_ticker,
+    event_ticker: l.event_ticker,
+    side: (l.side || "yes").toLowerCase(),
+  })).filter(l => l.market_ticker && l.event_ticker);
+}
+async function openComboTicket(legs, btn) {
+  const selected = comboLegsPayload(legs);
+  if (selected.length < 2) {
+    const u = (legs || []).map(l => l.url).filter(Boolean)[0];
+    if (u) window.open(u, "_blank", "noopener");
+    else window.open(SPORT === "NFL" ? "https://kalshi.com/hubs/nfl" : "https://kalshi.com/hubs/nba", "_blank", "noopener");
+    return;
+  }
+  const label = btn ? btn.textContent : "";
+  if (btn) { btn.disabled = true; btn.textContent = "Building combo…"; }
+  try {
+    const res = await fetch("/api/kalshi/combo", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ legs: selected }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      alert(data.error || "Could not build the Kalshi combo ticket.");
+      return;
+    }
+    if (data.mock) {
+      alert((data.message || "Sample mode") + "\n\nOpening the Kalshi combo hub — add API secrets to create the live ticket.");
+    }
+    if (data.url) window.open(data.url, "_blank", "noopener");
+  } catch (e) {
+    alert("Could not reach the combo builder. Try again in a moment.");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = label || "Open combo ticket"; }
+  }
+}
 function renderCombos() {
   const box = $("#combos");
   if (!box) return;
   const cards = comboCardsForSport();
-  COMBO_SAFE_URLS = (cards.find(c => /highest hit/i.test(c.title)) || cards[0] || {legs:[]}).legs.map(l => l.url);
+  COMBO_SAFE_LEGS = (cards.find(c => /highest hit/i.test(c.title)) || cards[0] || {legs:[]}).legs || [];
   if (!cards.length || !cards.some(c => (c.legs || []).length)) {
     box.innerHTML = `<div class="combo"><p class="note">Combo props build on each board refresh. Run a pipeline refresh if this is empty.</p></div>`;
     return;
@@ -751,10 +784,10 @@ function renderCombos() {
   box.innerHTML = cards.map((c, ci) => {
     const legs = c.legs || [];
     if (!legs.length) return `<div class="combo"><div class="ct"><div><h3>${esc(c.title)}</h3><p>${esc(c.sub || "")}</p></div></div><p class="note">Nothing qualified on the current board.</p></div>`;
-    const urls = JSON.stringify(legs.map(l => l.url));
+    const canCombo = comboLegsPayload(legs).length >= 2;
     return `<div class="combo" data-ci="${ci}">
       <div class="ct"><div><h3>${esc(c.title)}</h3><p>${esc(c.sub || "")}</p></div>
-        <button type="button" class="accbtn kalshi openall" data-urls='${urls.replace(/'/g, "&#39;")}'>Open all on Kalshi</button></div>
+        <button type="button" class="accbtn kalshi openall" data-ci="${ci}" ${canCombo ? "" : "disabled"}>${canCombo ? "Open combo ticket" : "Need 2+ legs"}</button></div>
       <ol>${legs.map(l => {
         const headline = l.kind === "ml" ? `${esc(l.team)} to win`
           : `${esc(l.player)} ${l.threshold}+ ${esc(STAT_L[l.stat] || l.stat)}`;
@@ -765,14 +798,16 @@ function renderCombos() {
         <a class="klink" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">Add</a>
       </li>`;
       }).join("")}</ol>
-      <p class="note">Highest-probability legs from the DK board. Each Add opens Kalshi with YES selected — confirm the order there. Not a multi-leg ticket. Research tool, not advice.</p>
+      <p class="note">Legs ranked by DK projection hit chance. Open combo ticket builds one multi-leg Kalshi market — confirm the order there. Research tool, not advice.</p>
     </div>`;
   }).join("");
-  box.querySelectorAll("[data-urls]").forEach(btn => btn.onclick = () => {
-    try { openKalshiUrls(JSON.parse(btn.getAttribute("data-urls"))); } catch (e) {}
+  box.querySelectorAll("button.openall[data-ci]").forEach(btn => btn.onclick = () => {
+    const ci = +btn.getAttribute("data-ci");
+    const card = cards[ci];
+    if (card) openComboTicket(card.legs || [], btn);
   });
 }
-$("#kalshi").onclick = () => openKalshiUrls(COMBO_SAFE_URLS.length ? COMBO_SAFE_URLS : null);
+$("#kalshi").onclick = (e) => openComboTicket(COMBO_SAFE_LEGS, e.currentTarget);
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
   SPORT = b.dataset.s; GAME = ""; TEAM = ""; POS = ""; SORT = ""; OPEN.clear();

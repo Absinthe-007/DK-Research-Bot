@@ -1,4 +1,11 @@
-from app.engine.kalshi_combos import hit_prob, kalshi_team, player_code, prop_buy_url
+from app.engine.kalshi_combos import (
+    combo_buy_url,
+    hit_prob,
+    kalshi_team,
+    player_code,
+    prop_buy_url,
+    prop_tickers,
+)
 
 
 def test_kalshi_team_aliases():
@@ -32,3 +39,13 @@ def test_prop_buy_url_shape():
     assert "kxnbapts-26dec02denphi" in url
     assert "KXNBAPTS-26DEC02DENPHI-DENNJOKIC15-25" in url
     assert "orderSide=yes" in url
+
+
+def test_prop_tickers_and_combo_url():
+    et, mt = prop_tickers("kxnbapra", "26DEC02", "BKN", "OKC", "OKC", "SGILGEOUSALEXANDER2", 40)
+    assert et == "KXNBAPRA-26DEC02BKNOKC"
+    assert mt == "KXNBAPRA-26DEC02BKNOKC-OKCSGILGEOUSALEXANDER2-40"
+    url = combo_buy_url("KXMVESPORTSMULTIGAMEEXTENDED-S2026ABC", "KXMVESPORTSMULTIGAMEEXTENDED-S2026ABC-123")
+    assert "kxmvesportsmultigameextended" in url
+    assert "orderSide=yes" in url
+    assert "marketTicker=KXMVESPORTSMULTIGAMEEXTENDED-S2026ABC-123" in url
