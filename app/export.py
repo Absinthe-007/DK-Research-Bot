@@ -656,6 +656,15 @@ async def export() -> Path:
             ).mappings().all()
         ])
 
+    try:
+        from app.engine.kalshi_combos import build_combos_sync
+        import asyncio
+        combos = await asyncio.to_thread(build_combos_sync, board)
+        board["combos"] = combos
+        (OUT / "combos.json").write_text(json.dumps(combos, separators=(",", ":"), default=str))
+    except Exception as e:
+        log.warning("kalshi combos skipped: %s", e)
+
     path = OUT / "board.json"
     path.write_text(json.dumps(board, separators=(",", ":"), default=str))
     return path

@@ -275,7 +275,7 @@ footer .rg{margin-top:6px}
   <div class="sec" style="margin-top:6px"><h2>Today's slate</h2><span class="hint" id="slatehint"></span></div>
   <div class="board" id="slate"></div>
 
-  <div class="sec"><h2>Kalshi combo cards</h2><span class="hint">Projected winners from this board · each leg opens Kalshi with YES selected · you still confirm the ticket</span></div>
+  <div class="sec"><h2>Kalshi combo cards</h2><span class="hint">Highest-probability player props from this board · Add opens Kalshi with YES selected · confirm each ticket there</span></div>
   <div class="combos" id="combos"></div>
 
   <div class="sec"><h2>Scorecard</h2><span class="hint">Last 30 days, checked against final box scores</span></div>
@@ -676,7 +676,7 @@ function render() {
   }
   $("#slate").innerHTML = strip || `<div class="empty" style="flex:1">${games.length ? "Projections are posted about a day before each game." : "No upcoming games."}</div>`;
   $("#slatehint").textContent = pg.length ? `${pg.length} game${pg.length === 1 ? "" : "s"} · tap one to focus` : "";
-  renderCombos(games);
+  renderCombos();
 
   const first = pg.length ? new Date(pg[0].start_time).getTime() : 0, span = SPORT === "NFL" ? 8 * 86400e3 : 30 * 3600e3;
   const playing = [...new Set(pg.filter(g => new Date(g.start_time).getTime() < first + span).flatMap(g => [g.away, g.home]))].sort();
@@ -726,84 +726,46 @@ function render() {
   $("#clear").hidden = !(q || GAME || TEAM || POS || ONLY);
 }
 
-/* ---------- Kalshi deep links for projected winners ---------- */
-// Board abbrs -> Kalshi market codes (event path uses concatenated away+home; outcome uses team code).
-const KALSHI_TEAM = {NO:"NOP",SA:"SAS",NY:"NYK",GS:"GSW",WSH:"WAS",UTAH:"UTA",JAX:"JAC",LA:"LAR"};
-const kalshiTeam = t => KALSHI_TEAM[t] || t;
-function etParts(iso) {
-  const parts = new Intl.DateTimeFormat("en-US", {timeZone:"America/New_York", year:"2-digit", month:"short", day:"2-digit"}).formatToParts(new Date(iso));
-  const g = t => parts.find(p => p.type === t)?.value || "";
-  return {yy:g("year"), mon:g("month").toUpperCase(), day:g("day").padStart(2,"0")};
-}
-function nflBucket(iso) {
-  const wd = new Intl.DateTimeFormat("en-US", {timeZone:"America/New_York", weekday:"short"}).format(new Date(iso));
-  if (wd === "Thu") return "TNF";
-  if (wd === "Mon") return "MNF";
-  if (wd === "Sun" || wd === "Sat") return "SUN";
-  return "OTHER";
-}
-function kalshiBuyUrl(sport, g, pickAbbr) {
-  const away = kalshiTeam(g.away), home = kalshiTeam(g.home), pick = kalshiTeam(pickAbbr);
-  const {yy, mon, day} = etParts(g.start_time);
-  const stamp = `${yy}${mon}${day}`; // e.g. 26DEC02 for tickers
-  const pair = `${away}${home}`;
-  const series = sport === "NFL" ? "kxnflgame" : "kxnbagame";
-  const slug = sport === "NFL" ? "nfl-game" : "nba-game";
-  const event = `${series}-${stamp}${pair}`.toLowerCase();
-  const ticker = `${series.toUpperCase()}-${stamp}${pair}-${pick}`;
-  return `https://kalshi.com/markets/${series}/${slug}/${event}?marketTicker=${encodeURIComponent(ticker)}&orderSide=yes`;
-}
-function winnerLegs(sport, games, {minP=0, maxP=1, n=6, sort="safe"} = {}) {
-  const rows = games.filter(g => g.win && g.win.pick).map(g => {
-    const side = g.win.pick, team = g[side], p = g.win[side];
-    return {g, team, side, p, label:`${g.away}@${g.home}`, url:kalshiBuyUrl(sport, g, team), bucket: sport==="NFL" ? nflBucket(g.start_time) : "NBA"};
-  }).filter(r => r.p >= minP && r.p <= maxP);
-  if (sort === "odds") rows.sort((a,b) => Math.abs(0.58 - a.p) - Math.abs(0.58 - b.p) || b.p - a.p);
-  else rows.sort((a,b) => b.p - a.p);
-  return rows.slice(0, n);
-}
-let COMBO_SAFE_URLS = [];
+/* ---------- Kalshi combo cards (player props + winners) ---------- */
+let COMBOS = null, COMBO_SAFE_URLS = [];
 function openKalshiUrls(urls) {
   const list = (urls || []).filter(Boolean);
   if (!list.length) { window.open(SPORT === "NFL" ? "https://kalshi.com/hubs/nfl" : "https://kalshi.com/hubs/nba", "_blank", "noopener"); return; }
-  // First URL in this tab-gesture; stagger the rest so popup blockers allow more than one.
   list.forEach((u, i) => setTimeout(() => window.open(u, "_blank", "noopener"), i * 350));
 }
-function renderCombos(games) {
+function comboCardsForSport() {
+  const all = (COMBOS && COMBOS.cards) || (BOARD && BOARD.combos && BOARD.combos.cards) || [];
+  if (SPORT === "NBA") return all.filter(c => /^NBA/i.test(c.title));
+  return all.filter(c => /TNF|Sunday|MNF|NFL/i.test(c.title));
+}
+function renderCombos() {
   const box = $("#combos");
   if (!box) return;
-  const cards = [];
-  if (SPORT === "NBA") {
-    const slate = games.filter(g => g.win);
-    cards.push({title:"NBA · safer hit", sub:"Highest projected win chance · up to 6", legs:winnerLegs("NBA", slate, {n:6, sort:"safe", minP:0.6})});
-    cards.push({title:"NBA · better price", sub:"Closer games the model still likes · up to 6", legs:winnerLegs("NBA", slate, {n:6, sort:"odds", minP:0.52, maxP:0.72})});
-  } else {
-    const tnf = games.filter(g => nflBucket(g.start_time)==="TNF" && g.win);
-    const sun = games.filter(g => nflBucket(g.start_time)==="SUN" && g.win);
-    const mnf = games.filter(g => nflBucket(g.start_time)==="MNF" && g.win);
-    cards.push({title:"TNF", sub:tnf.length ? "Thursday projected winner (Kalshi ML)" : "No Thursday game on the board", legs:winnerLegs("NFL", tnf, {n:4, sort:"safe"})});
-    cards.push({title:"Sunday · safer hit", sub:"Highest win chance · up to 6", legs:winnerLegs("NFL", sun, {n:6, sort:"safe", minP:0.6})});
-    cards.push({title:"Sunday · better price", sub:"Closer games · up to 6", legs:winnerLegs("NFL", sun, {n:6, sort:"odds", minP:0.52, maxP:0.75})});
-    cards.push({title:"Monday Night", sub:mnf.length ? "MNF projected winner (Kalshi ML)" : "No Monday game on the board", legs:winnerLegs("NFL", mnf, {n:4, sort:"safe"})});
-  }
-  COMBO_SAFE_URLS = (cards[0]?.legs || []).map(l => l.url);
-  if (!cards.some(c => c.legs.length)) {
-    box.innerHTML = `<div class="combo"><p class="note">No projected winners with Kalshi links yet for this sport.</p></div>`;
+  const cards = comboCardsForSport();
+  COMBO_SAFE_URLS = (cards.find(c => /highest hit/i.test(c.title)) || cards[0] || {legs:[]}).legs.map(l => l.url);
+  if (!cards.length || !cards.some(c => (c.legs || []).length)) {
+    box.innerHTML = `<div class="combo"><p class="note">Combo props build on each board refresh. Run a pipeline refresh if this is empty.</p></div>`;
     return;
   }
+  const STAT_L = {pts:"points",reb:"rebounds",ast:"assists",pra:"PRA",pass_yds:"pass yds",rec_yds:"rec yds",receptions:"receptions",winner:"to win"};
   box.innerHTML = cards.map((c, ci) => {
-    if (!c.legs.length) return `<div class="combo"><div class="ct"><div><h3>${esc(c.title)}</h3><p>${esc(c.sub)}</p></div></div><p class="note">Nothing qualified on the current board.</p></div>`;
-    const urls = JSON.stringify(c.legs.map(l => l.url));
+    const legs = c.legs || [];
+    if (!legs.length) return `<div class="combo"><div class="ct"><div><h3>${esc(c.title)}</h3><p>${esc(c.sub || "")}</p></div></div><p class="note">Nothing qualified on the current board.</p></div>`;
+    const urls = JSON.stringify(legs.map(l => l.url));
     return `<div class="combo" data-ci="${ci}">
-      <div class="ct"><div><h3>${esc(c.title)}</h3><p>${esc(c.sub)}</p></div>
+      <div class="ct"><div><h3>${esc(c.title)}</h3><p>${esc(c.sub || "")}</p></div>
         <button type="button" class="accbtn kalshi openall" data-urls='${urls.replace(/'/g, "&#39;")}'>Open all on Kalshi</button></div>
-      <ol>${c.legs.map(l => `<li>
+      <ol>${legs.map(l => {
+        const headline = l.kind === "ml" ? `${esc(l.team)} to win`
+          : `${esc(l.player)} ${l.threshold}+ ${esc(STAT_L[l.stat] || l.stat)}`;
+        return `<li>
         ${logo(l.team)}
-        <div class="who"><b>${esc(l.team)} to win</b><span>${esc(l.label)} · YES on Kalshi</span></div>
+        <div class="who"><b>${headline}</b><span>${esc(l.game)} · YES on Kalshi${l.mean != null ? ` · proj ${esc(l.mean)}` : ""}</span></div>
         <div class="prob">${pct(l.p)}</div>
         <a class="klink" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">Add</a>
-      </li>`).join("")}</ol>
-      <p class="note">Opens each market with YES selected. Kalshi does not accept a multi-leg ticket from this page — confirm each order there. Research tool, not advice.</p>
+      </li>`;
+      }).join("")}</ol>
+      <p class="note">Highest-probability legs from the DK board. Each Add opens Kalshi with YES selected — confirm the order there. Not a multi-leg ticket. Research tool, not advice.</p>
     </div>`;
   }).join("");
   box.querySelectorAll("[data-urls]").forEach(btn => btn.onclick = () => {
@@ -822,8 +784,12 @@ $("#q").oninput = render;
 $("#clear").onclick = () => { $("#q").value = ""; GAME = TEAM = POS = ""; ONLY = false; $("#onlyline").checked = false; render(); };
 document.addEventListener("keydown", e => { if (e.key === "/" && document.activeElement !== $("#q")) { e.preventDefault(); $("#q").focus(); } });
 
-fetch("data/board.json?" + Date.now()).then(r => r.json()).then(b => {
+Promise.all([
+  fetch("data/board.json?" + Date.now()).then(r => r.json()),
+  fetch("data/combos.json?" + Date.now()).then(r => r.ok ? r.json() : null).catch(() => null),
+]).then(([b, combos]) => {
   BOARD = b;
+  COMBOS = b.combos || combos;
   if (!(b.sports.NBA?.players || []).length && (b.sports.NFL?.players || []).length) {
     SPORT = "NFL"; document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x.dataset.s === "NFL"));
   }
