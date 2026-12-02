@@ -68,18 +68,8 @@ button{font:inherit;color:inherit;cursor:pointer}
 .combo li .who b{display:block;font:700 13px var(--body)}
 .combo li .who span{font-size:11.5px;color:var(--muted)}
 .combo li .prob{font:400 16px/1 var(--head);color:var(--accent)}
-.combo .openall{align-self:stretch;justify-content:center;margin-top:2px}
 .combo .note{font-size:11.5px;color:var(--muted);margin:0}
-.kalshi-key{margin:0 0 14px;padding:14px 15px;border-radius:var(--radius);border:1px solid color-mix(in srgb,#00d190 40%,var(--line));background:linear-gradient(160deg,color-mix(in srgb,#00d190 8%,var(--panel2)),var(--panel))}
-.kalshi-key summary{cursor:pointer;font:700 13px var(--body);color:var(--text);list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px}
-.kalshi-key summary::-webkit-details-marker{display:none}
-.kalshi-key summary span{font:400 12px var(--body);color:var(--muted)}
-.kalshi-key .fields{display:grid;gap:10px;margin-top:12px}
-.kalshi-key label{display:grid;gap:5px;font:700 11px var(--body);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
-.kalshi-key input,.kalshi-key textarea{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;background:var(--panel2);color:var(--text);font:400 13px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:10px 12px}
-.kalshi-key textarea{min-height:110px;resize:vertical}
-.kalshi-key .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.kalshi-key .hint{margin:0;font-size:12px;color:var(--muted)}
+.combo li .num{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font:700 11px var(--body);background:color-mix(in srgb,var(--accent) 22%,var(--panel));color:var(--accent)}
 .klink{display:inline-flex;align-items:center;gap:5px;flex:none;padding:6px 10px;border-radius:999px;background:#00d190;color:#04140e;font:700 10px var(--body);letter-spacing:.08em;text-transform:uppercase;text-decoration:none;border:0}
 .klink:hover{filter:brightness(1.06)}
 .klink.ghost{background:transparent;border:1px solid color-mix(in srgb,#00d190 55%,var(--line));color:#00d190}
@@ -259,10 +249,7 @@ footer .rg{margin-top:6px}
       <div><h1>DK Research <em>Bot</em></h1><small id="updated">Loading the latest projections…</small></div>
     </div>
     <div class="ctrls">
-      <button type="button" class="accbtn kalshi" id="kalshi" title="Open the top combo card as one Kalshi multi-leg ticket">
-        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 4h7.2v7.2H4V4zm8.8 0H20v7.2h-7.2V4zM4 12.8h7.2V20H4v-7.2zm8.8 3.6H20V20h-7.2v-3.6z"/></svg>
-        Open combo ticket
-      </button>
+      <button type="button" class="accbtn kalshi" id="jumpPicks" title="Jump to picks">Picks</button>
       <a class="accbtn" href="accuracy.html">Accuracy and teams</a>
       <div class="seg" id="tabs"><button data-s="NBA" class="on">NBA</button><button data-s="NFL">NFL</button></div>
       <button class="iconbtn" id="theme" title="Light / dark" aria-label="Toggle theme"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg></button>
@@ -282,27 +269,11 @@ footer .rg{margin-top:6px}
       <dt>Not betting advice</dt><dd>This is a research tool. The picks have not beaten the sportsbook's fee so far.</dd>
     </dl></details>
 
-  <div class="sec" style="margin-top:6px"><h2>Today's slate</h2><span class="hint" id="slatehint"></span></div>
-  <div class="board" id="slate"></div>
-
-  <div class="sec"><h2>Kalshi combo cards</h2><span class="hint">Highest-probability player props from this board · Open builds one multi-leg combo ticket on Kalshi</span></div>
-  <details class="kalshi-key" id="kalshiKeyPanel">
-    <summary>Kalshi API key <span id="kalshiKeyState">paste Key ID + private key here (stays in this browser session)</span></summary>
-    <div class="fields">
-      <label>API key ID
-        <input id="kalshiKeyId" name="kalshi-key-id" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Paste your Kalshi API key ID" />
-      </label>
-      <label>Private key (PEM)
-        <textarea id="kalshiPrivateKey" name="kalshi-private-key" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Paste the full PEM, including -----BEGIN … KEY----- lines"></textarea>
-      </label>
-      <div class="row">
-        <button type="button" class="accbtn kalshi" id="kalshiKeySave">Save for this session</button>
-        <button type="button" class="accbtn" id="kalshiKeyClear">Clear</button>
-        <p class="hint">Used only to create your combo ticket. Not written into the app or chat.</p>
-      </div>
-    </div>
-  </details>
+  <div class="sec" style="margin-top:6px" id="picksSec"><h2>Picks to take</h2><span class="hint">Highest model hit chance from the DK board · research only, not advice</span></div>
   <div class="combos" id="combos"></div>
+
+  <div class="sec"><h2>Today's slate</h2><span class="hint" id="slatehint"></span></div>
+  <div class="board" id="slate"></div>
 
   <div class="sec"><h2>Scorecard</h2><span class="hint">Last 30 days, checked against final box scores</span></div>
   <div class="stamp" id="stamp"></div>
@@ -457,10 +428,13 @@ function riskBlock(g) {
   const R = g.risk || {}, flags = (R.sides || []).flatMap(sd => sd.flags.map(f => ({...f, team: sd.team})));
   const news = g.news || [];
   if (!flags.length && !news.length && !R.upset_watch) return "";
+  const levelOk = (lv) => ({ high: "high", med: "med", low: "low" }[lv] || "low");
   const chips = (R.upset_watch ? `<span class="rchip up" title="The favourite has noticeably more injury trouble than the underdog">UPSET WATCH · ${esc(R.fav)} banged up</span>` : "") +
-    flags.map(f => `<span class="rchip ${f.level}">${esc(f.team)}: ${esc(f.text)}</span>`).join("");
-  const list = news.length ? `<details class="form" ${flags.some(f => f.level === "high") ? "open" : ""}><summary>Latest news (${news.length})</summary><ul class="rnews">${news.map(n =>
-    `<li><b>${esc(n.team)}</b> ${n.u ? `<a href="${esc(n.u)}" target="_blank" rel="noopener">${esc(n.h)}</a>` : esc(n.h)} <small>${when(n.d, {month: "short", day: "numeric"})}</small></li>`).join("")}</ul></details>` : "";
+    flags.map(f => `<span class="rchip ${levelOk(f.level)}">${esc(f.team)}: ${esc(f.text)}</span>`).join("");
+  const list = news.length ? `<details class="form" ${flags.some(f => f.level === "high") ? "open" : ""}><summary>Latest news (${news.length})</summary><ul class="rnews">${news.map(n => {
+    const href = safeHttpUrl(n.u);
+    return `<li><b>${esc(n.team)}</b> ${href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(n.h)}</a>` : esc(n.h)} <small>${when(n.d, {month: "short", day: "numeric"})}</small></li>`;
+  }).join("")}</ul></details>` : "";
   return `<div class="risk"><span class="rt">What could swing it</span>${chips || '<span class="rchip low">No major flags</span>'}</div>${list}`;
 }
 
@@ -752,175 +726,61 @@ function render() {
   $("#clear").hidden = !(q || GAME || TEAM || POS || ONLY);
 }
 
-/* ---------- Kalshi combo cards (player props + winners) ---------- */
-let COMBOS = null, COMBO_SAFE_LEGS = [];
-const KALSHI_KEY_ID_STORE = "dk-kalshi-key-id";
-const KALSHI_KEY_PEM_STORE = "dk-kalshi-private-key";
+/* ---------- Picks to take ---------- */
+let COMBOS = null;
+function safeHttpUrl(u) {
+  try {
+    const x = new URL(String(u || ""), location.origin);
+    if (x.protocol !== "http:" && x.protocol !== "https:") return "";
+    return x.href;
+  } catch { return ""; }
+}
 function comboCardsForSport() {
   const all = (COMBOS && COMBOS.cards) || (BOARD && BOARD.combos && BOARD.combos.cards) || [];
-  if (SPORT === "NBA") return all.filter(c => /^NBA/i.test(c.title));
-  return all.filter(c => /TNF|Sunday|MNF|NFL/i.test(c.title));
-}
-function comboLegsPayload(legs) {
-  return (legs || []).map(l => ({
-    market_ticker: l.market_ticker,
-    event_ticker: l.event_ticker,
-    side: (l.side || "yes").toLowerCase(),
-  })).filter(l => l.market_ticker && l.event_ticker);
-}
-function readKalshiCreds() {
-  const key_id = (($("#kalshiKeyId") && $("#kalshiKeyId").value) || sessionStorage.getItem(KALSHI_KEY_ID_STORE) || "").trim();
-  const private_key = (($("#kalshiPrivateKey") && $("#kalshiPrivateKey").value) || sessionStorage.getItem(KALSHI_KEY_PEM_STORE) || "").trim();
-  if (!key_id || !private_key) return null;
-  return { key_id, private_key };
-}
-function refreshKalshiKeyState() {
-  const has = !!readKalshiCreds();
-  const state = $("#kalshiKeyState");
-  if (state) state.textContent = has
-    ? "saved for this browser session — Open combo ticket will use it"
-    : "paste Key ID + private key here (stays in this browser session)";
-  const panel = $("#kalshiKeyPanel");
-  if (panel && !has) panel.open = true;
-}
-function loadKalshiKeyFields() {
-  const idEl = $("#kalshiKeyId"), pemEl = $("#kalshiPrivateKey");
-  if (idEl) idEl.value = sessionStorage.getItem(KALSHI_KEY_ID_STORE) || "";
-  if (pemEl) pemEl.value = sessionStorage.getItem(KALSHI_KEY_PEM_STORE) || "";
-  refreshKalshiKeyState();
-}
-function saveKalshiKeyFields() {
-  const idEl = $("#kalshiKeyId"), pemEl = $("#kalshiPrivateKey");
-  const key_id = (idEl && idEl.value || "").trim();
-  const private_key = (pemEl && pemEl.value || "").trim();
-  if (!key_id || !private_key) {
-    refreshKalshiKeyState();
-    return false;
-  }
-  sessionStorage.setItem(KALSHI_KEY_ID_STORE, key_id);
-  sessionStorage.setItem(KALSHI_KEY_PEM_STORE, private_key);
-  refreshKalshiKeyState();
-  return true;
-}
-function clearKalshiKeyFields() {
-  sessionStorage.removeItem(KALSHI_KEY_ID_STORE);
-  sessionStorage.removeItem(KALSHI_KEY_PEM_STORE);
-  if ($("#kalshiKeyId")) $("#kalshiKeyId").value = "";
-  if ($("#kalshiPrivateKey")) $("#kalshiPrivateKey").value = "";
-  refreshKalshiKeyState();
-}
-function setComboStatus(btn, text) {
-  const card = btn && btn.closest(".combo");
-  let el = card && card.querySelector(".combo-status");
-  if (!card) return;
-  if (!el) {
-    el = document.createElement("p");
-    el.className = "note combo-status";
-    card.appendChild(el);
-  }
-  el.textContent = text || "";
-  el.hidden = !text;
-}
-async function openComboTicket(legs, btn) {
-  const selected = comboLegsPayload(legs);
-  if (selected.length < 2) {
-    const u = (legs || []).map(l => l.url).filter(Boolean)[0];
-    if (u) window.open(u, "_blank", "noopener");
-    else window.open(SPORT === "NFL" ? "https://kalshi.com/hubs/nfl" : "https://kalshi.com/hubs/nba", "_blank", "noopener");
-    return;
-  }
-  // Prefer server-bound app secrets; only send a pasted key if the user saved one here.
-  const credentials = readKalshiCreds();
-  const label = btn ? btn.textContent : "";
-  // Open the tab in the same user gesture so the browser does not block it after await.
-  const ticketTab = window.open("about:blank", "_blank");
-  if (btn) { btn.disabled = true; btn.textContent = "Building combo…"; setComboStatus(btn, ""); }
-  try {
-    const body = { legs: selected };
-    if (credentials) body.credentials = credentials;
-    const res = await fetch("/api/kalshi/combo", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      if (ticketTab) ticketTab.close();
-      setComboStatus(btn, data.error || "Could not build the Kalshi combo ticket.");
-      return;
-    }
-    if (data.mock) {
-      if (ticketTab) ticketTab.close();
-      const panel = $("#kalshiKeyPanel");
-      if (panel) panel.open = true;
-      setComboStatus(btn, data.message || "Kalshi API key not available yet — paste one above or wait for app secrets to finish binding.");
-      return;
-    }
-    setComboStatus(btn, "Combo ticket ready on Kalshi — confirm the order there.");
-    if (data.url) {
-      if (ticketTab) ticketTab.location = data.url;
-      else window.open(data.url, "_blank", "noopener");
-    } else if (ticketTab) {
-      ticketTab.close();
-    }
-  } catch (e) {
-    if (ticketTab) ticketTab.close();
-    setComboStatus(btn, "Could not reach the combo builder. Try again in a moment.");
-  } finally {
-    if (btn) { btn.disabled = false; btn.textContent = label || "Open combo ticket"; }
-  }
+  // Prefer the highest-hit lists first so the page leads with what to pick.
+  const filtered = SPORT === "NBA"
+    ? all.filter(c => /^NBA/i.test(c.title))
+    : all.filter(c => /TNF|Sunday|MNF|NFL/i.test(c.title));
+  return filtered.sort((a, b) => {
+    const ah = /highest hit/i.test(a.title) ? 0 : /better price/i.test(a.title) ? 1 : 2;
+    const bh = /highest hit/i.test(b.title) ? 0 : /better price/i.test(b.title) ? 1 : 2;
+    return ah - bh;
+  });
 }
 function renderCombos() {
   const box = $("#combos");
   if (!box) return;
   const cards = comboCardsForSport();
-  COMBO_SAFE_LEGS = (cards.find(c => /highest hit/i.test(c.title)) || cards[0] || {legs:[]}).legs || [];
   if (!cards.length || !cards.some(c => (c.legs || []).length)) {
-    box.innerHTML = `<div class="combo"><p class="note">Combo props build on each board refresh. Run a pipeline refresh if this is empty.</p></div>`;
+    box.innerHTML = `<div class="combo"><p class="note">Picks build on each board refresh. Run a pipeline refresh if this is empty.</p></div>`;
     return;
   }
   const STAT_L = {pts:"points",reb:"rebounds",ast:"assists",pra:"PRA",pass_yds:"pass yds",rec_yds:"rec yds",receptions:"receptions",winner:"to win"};
-  box.innerHTML = cards.map((c, ci) => {
+  box.innerHTML = cards.map((c) => {
     const legs = c.legs || [];
-    if (!legs.length) return `<div class="combo"><div class="ct"><div><h3>${esc(c.title)}</h3><p>${esc(c.sub || "")}</p></div></div><p class="note">Nothing qualified on the current board.</p></div>`;
-    const canCombo = comboLegsPayload(legs).length >= 2;
-    return `<div class="combo" data-ci="${ci}">
-      <div class="ct"><div><h3>${esc(c.title)}</h3><p>${esc(c.sub || "")}</p></div>
-        <button type="button" class="accbtn kalshi openall" data-ci="${ci}" ${canCombo ? "" : "disabled"}>${canCombo ? "Open combo ticket" : "Need 2+ legs"}</button></div>
-      <ol>${legs.map(l => {
+    if (!legs.length) return `<div class="combo"><div class="ct"><div><h3>${esc(c.title)}</h3></div></div><p class="note">Nothing qualified on the current board.</p></div>`;
+    return `<div class="combo">
+      <div class="ct"><div><h3>${esc(c.title)}</h3><p>${esc(c.sub || "Model hit chance · pick these")}</p></div></div>
+      <ol>${legs.map((l, i) => {
         const headline = l.kind === "ml" ? `${esc(l.team)} to win`
           : `${esc(l.player)} ${l.threshold}+ ${esc(STAT_L[l.stat] || l.stat)}`;
+        const href = safeHttpUrl(l.url);
         return `<li>
+        <span class="num">${i + 1}</span>
         ${logo(l.team)}
-        <div class="who"><b>${headline}</b><span>${esc(l.game)} · YES on Kalshi${l.mean != null ? ` · proj ${esc(l.mean)}` : ""}</span></div>
+        <div class="who"><b>${headline}</b><span>${esc(l.game)}${l.mean != null ? ` · proj ${esc(l.mean)}` : ""}</span></div>
         <div class="prob">${pct(l.p)}</div>
-        <a class="klink" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">Add</a>
+        ${href ? `<a class="klink" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Kalshi</a>` : ""}
       </li>`;
       }).join("")}</ol>
-      <p class="note">Legs ranked by DK projection hit chance. Open combo ticket builds one multi-leg Kalshi market — confirm the order there. Research tool, not advice.</p>
+      <p class="note">Ranked by DK projection hit chance. Research tool, not advice.</p>
     </div>`;
   }).join("");
-  box.querySelectorAll("button.openall[data-ci]").forEach(btn => btn.onclick = () => {
-    const ci = +btn.getAttribute("data-ci");
-    const card = cards[ci];
-    if (card) openComboTicket(card.legs || [], btn);
-  });
 }
-$("#kalshi").onclick = (e) => openComboTicket(COMBO_SAFE_LEGS, e.currentTarget);
-if ($("#kalshiKeySave")) $("#kalshiKeySave").onclick = () => {
-  if (!saveKalshiKeyFields()) {
-    const panel = $("#kalshiKeyPanel");
-    if (panel) panel.open = true;
-  }
+if ($("#jumpPicks")) $("#jumpPicks").onclick = () => {
+  const t = $("#picksSec");
+  if (t) t.scrollIntoView({ behavior: "smooth", block: "start" });
 };
-if ($("#kalshiKeyClear")) $("#kalshiKeyClear").onclick = () => clearKalshiKeyFields();
-["kalshiKeyId", "kalshiPrivateKey"].forEach(id => {
-  const el = $("#" + id);
-  if (!el) return;
-  el.addEventListener("paste", () => setTimeout(refreshKalshiKeyState, 0));
-  el.addEventListener("input", refreshKalshiKeyState);
-});
-loadKalshiKeyFields();
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
   SPORT = b.dataset.s; GAME = ""; TEAM = ""; POS = ""; SORT = ""; OPEN.clear();
