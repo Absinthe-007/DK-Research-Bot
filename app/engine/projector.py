@@ -29,7 +29,7 @@ from app.engine.distributions import (
 )
 
 log = logging.getLogger(__name__)
-MODEL_VERSION = "v2.3"
+MODEL_VERSION = "v2.4"
 LOOKBACK = 25
 MIN_GAMES = 5
 
@@ -231,6 +231,23 @@ async def _nba(s: AsyncSession, ctx: dict, player_id: int, expr: str, family: st
     flags += min_flags
     rot_mins = mins[mins >= 8.0] if (mins >= 8.0).sum() >= MIN_GAMES else mins
 
+    # Returning from long absence / role shock vs season minutes
+    try:
+        dates = [h.game_date for h in hist]
+        gap = (ctx["start_time"].date() - dates[-1]).days if dates else None
+        ramp, ramp_flags = B.injury_return_ramp(rot_mins, gap_days=float(gap) if gap is not None else None)
+        flags += ramp_flags
+        min_mu *= ramp
+        season_logs = (await s.execute(text("""
+            SELECT AVG(minutes) FROM nba_player_gamelogs
+            WHERE player_id=:p AND season=:season AND minutes >= 8"""),
+            {"p": player_id, "season": ctx["season"]})).scalar()
+        shock, shock_flags = B.role_shock_minutes(float(np.mean(rot_mins[-5:])), float(season_logs) if season_logs else None)
+        flags += shock_flags
+        min_mu *= shock
+    except Exception as e:
+        log.debug("return/role minutes skipped: %s", e)
+
     rest = await team_rest(s, ctx["id"], ctx["team_abbr"]) or {}
     m_fac, f = B.nba_minutes_factor(rest.get("is_b2b", False), rest.get("is_3in4", False))
     flags += f
@@ -266,6 +283,15 @@ async def _nba(s: AsyncSession, ctx: dict, player_id: int, expr: str, family: st
                AVG(v) AS lg FROM per_game"""),
         {"season": ctx["season"], "opp": ctx["opp"], "d": ctx["start_time"].date()})).first()
     o_fac = B.opponent_factor(float(opp.opp_pg or 0), float(opp.lg or 0), int(opp.n or 0))
+    try:
+        from app.engine import matchup as MU
+        pos_f, pos_flag = MU.nba_pos_defense_factor(float(opp.opp_pg or 0), float(opp.lg or 0), int(opp.n or 0))
+        if pos_flag:
+            # Blend positional signal lightly on top of the already-shrunk team factor
+            o_fac = 0.5 * o_fac + 0.5 * pos_f
+            flags.append(pos_flag)
+    except Exception as e:
+        log.debug("NBA pos matchup skipped: %s", e)
 
     # pace: possessions ~ FGA + 0.44*FTA - OREB + TOV, from our own box scores
     pace = (await s.execute(text("""
@@ -394,7 +420,9 @@ async def _nfl(
 ) -> Projection:
     col = stat_sql(expr, NFL_COLS, "w")
     hist = (await s.execute(text(f"""
-        SELECT w.game_date, w.offense_snap_pct, w.target_share, {col} AS v
+        SELECT w.game_date, w.offense_snap_pct, w.target_share,
+               w.targets, w.carries, w.pass_attempts, w.pass_yds, w.rush_yds, w.rec_yds, w.receptions,
+               {col} AS v
         FROM nfl_player_games w
         WHERE w.player_id=:p AND w.game_date < :d
         ORDER BY w.game_date DESC LIMIT 17"""),
@@ -425,6 +453,15 @@ async def _nfl(
         {"season": int(ctx["season"]), "pos": pos_equiv, "opp": ctx["opp"],
          "d": ctx["start_time"].date()})).first()
     o_fac = B.opponent_factor(float(opp.opp_pg or 0), float(opp.lg or 0), int(opp.n or 0), k=5.0)
+    try:
+        from app.engine import matchup as MU
+        if pos in ("WR", "TE"):
+            cov_f, cov_flag = MU.wr_coverage_factor(float(opp.opp_pg or 0), float(opp.lg or 0), int(opp.n or 0))
+            if cov_flag:
+                o_fac = 0.55 * o_fac + 0.45 * cov_f
+                flags.append(cov_flag)
+    except Exception as e:
+        log.debug("NFL coverage matchup skipped: %s", e)
 
     wx = await latest_weather(s, ctx["id"])
     w_fac, wflags = B.weather_factor(market_key, wx and wx["wind_mph"], wx and wx["precip_prob"],
@@ -448,6 +485,7 @@ async def _nfl(
     vol_meta: dict = {}
     try:
         from app.engine import nfl_volume as NV
+        from app.engine import matchup as MU
 
         gl = (await s.execute(text("""
             SELECT market_type, side, point FROM odds_snapshots
@@ -457,7 +495,6 @@ async def _nfl(
         total = next((float(r["point"]) for r in gl if r["market_type"] == "totals" and r["side"] == "over" and r["point"] is not None), None)
         home_spr = next((float(r["point"]) for r in gl if r["market_type"] == "spreads" and r["side"] == "home" and r["point"] is not None), None)
         side_spr = None if home_spr is None else (home_spr if ctx["team_abbr"] == ctx["home"] else -home_spr)
-        # Team recent pass/rush attempts for the volume baseline
         team_vol = (await s.execute(text("""
             SELECT AVG(pass_attempts) FILTER (WHERE pass_attempts > 0) pass_att,
                    AVG(carries) FILTER (WHERE carries > 0) rush_att
@@ -475,17 +512,79 @@ async def _nfl(
             float(team_vol.pass_att) if team_vol and team_vol.pass_att else None,
             float(team_vol.rush_att) if team_vol and team_vol.rush_att else None,
         )
-        # Map market -> volume factor key (stat column name)
-        from app.db.reference import MARKET_INDEX
-        _key, _sp, _lab, expr_s, _fam = MARKET_INDEX[market_key]
-        primary = expr_s.split("+")[0]
+        primary = expr.split("+")[0]
         vfac = factors.get(primary, 1.0) if factors else 1.0
-        if script and abs(vfac - 1.0) >= 0.02:
+        box_f, box_flag = MU.stacked_box_factor(side_spr, pos)
+        if box_flag and primary in ("carries", "rush_yds", "rush_tds"):
+            vfac *= box_f
+            flags.append(box_flag)
+
+        # Share × efficiency blend for volume yards / attempts
+        bias = NV.pass_yards_bias(market_key)
+        share = None
+        player_eff = None
+        team_att = None
+        if script and primary in ("pass_yds", "pass_attempts", "completions") and pos == "QB":
+            team_att = factors.get("_pass_att_team") or (float(team_vol.pass_att) if team_vol and team_vol.pass_att else None)
+            att = np.array([float(h.pass_attempts or 0) for h in hist], float)
+            share = 0.95  # starting QB takes essentially all attempts
+            yds = np.array([float(h.pass_yds or 0) for h in hist], float)
+            if att.sum() > 0:
+                player_eff = NV.efficiency_from_volume(float(np.mean(att[-6:])), float(np.mean(yds[-6:])))
+        elif script and primary in ("targets", "receptions", "rec_yds"):
+            team_att = factors.get("_pass_att_team") or (float(team_vol.pass_att) if team_vol and team_vol.pass_att else None)
+            shares = [float(h.target_share) for h in hist if h.target_share is not None]
+            if shares:
+                share = float(np.mean(shares[-6:]))
+            else:
+                tg = np.array([float(h.targets or 0) for h in hist], float)
+                if team_att and tg.sum() > 0:
+                    share = NV.usage_share(float(np.mean(tg[-6:])), float(team_vol.pass_att or team_att))
+            if primary == "rec_yds":
+                tg = np.array([float(h.targets or 0) for h in hist], float)
+                ry = np.array([float(h.rec_yds or 0) for h in hist], float)
+                player_eff = NV.efficiency_from_volume(float(np.mean(tg[-6:]) or 1), float(np.mean(ry[-6:])))
+            elif primary == "receptions":
+                tg = np.array([float(h.targets or 0) for h in hist], float)
+                rc = np.array([float(h.receptions or 0) for h in hist], float)
+                player_eff = NV.efficiency_from_volume(float(np.mean(tg[-6:]) or 1), float(np.mean(rc[-6:])))
+            else:
+                player_eff = 1.0
+        elif script and primary in ("carries", "rush_yds"):
+            team_att = factors.get("_rush_att_team") or (float(team_vol.rush_att) if team_vol and team_vol.rush_att else None)
+            car = np.array([float(h.carries or 0) for h in hist], float)
+            if team_att and car.sum() > 0:
+                share = NV.usage_share(float(np.mean(car[-6:])), float(team_vol.rush_att or team_att))
+            if primary == "rush_yds":
+                ry = np.array([float(h.rush_yds or 0) for h in hist], float)
+                player_eff = NV.efficiency_from_volume(float(np.mean(car[-6:]) or 1), float(np.mean(ry[-6:])))
+            else:
+                player_eff = 1.0
+
+        if share is not None and team_att:
             before = mean
-            mean = mean * vfac
+            # Work in pre-opp space then re-apply opp/weather so share path stays consistent
+            base = mu
+            new_mu, smeta = NV.share_efficiency_mean(
+                team_attempts=float(team_att) * (vfac if primary in ("pass_attempts", "targets", "carries") else 1.0),
+                player_share=share, player_eff=player_eff, ewm_mean=base,
+                blend=0.40, bias=bias,
+            )
+            mean = new_mu * o_fac * w_fac * (vfac if primary in ("pass_yds", "rec_yds", "rush_yds", "receptions", "completions") else 1.0)
+            flags.append(f"USAGE×EFF {smeta.get('volume_path')} share={share:.0%} {before:.1f}->{mean:.1f}")
+            vol_meta = dict(volume_factor=round(vfac, 4), dk_total=total, spread_for_side=side_spr,
+                            team_points=script.team_points if script else None,
+                            pass_rate=script.pass_rate if script else None, **smeta)
+        elif script and abs(vfac - 1.0) >= 0.02:
+            before = mean
+            mean = mean * vfac * bias
             flags.append(f"TEAM VOLUME x{vfac:.3f} (DK total {total}, script pass {script.pass_rate:.0%}) {before:.1f}->{mean:.1f}")
             vol_meta = dict(volume_factor=round(vfac, 4), dk_total=total, spread_for_side=side_spr,
-                            team_points=script.team_points, pass_rate=script.pass_rate)
+                            team_points=script.team_points, pass_rate=script.pass_rate, bias=bias)
+        elif bias != 1.0:
+            mean *= bias
+            vol_meta = dict(bias=bias)
+            flags.append(f"PASS YDS BIAS x{bias:.2f}")
     except Exception as e:
         log.debug("NFL volume script skipped: %s", e)
 
@@ -510,6 +609,7 @@ async def project(s: AsyncSession, game_id: int, player_id: int, market_key: str
     proj = await (_nba(s, ctx, player_id, expr, family) if sport == "NBA"
                   else _nfl(s, ctx, player_id, expr, family, market_key))
     proj.market_key = market_key
+    proj.inputs["player_name"] = ctx.get("full_name")
     from app.engine.redistribution import play_probability
 
     inj = await latest_injury(s, player_id, ctx["start_time"])

@@ -125,7 +125,7 @@ class Settings(BaseSettings):
 
     @property
     def user_agent(self) -> str:
-        return f"dk-research-bot/2.3 (+{self.contact_email})"
+        return f"dk-research-bot/2.4 (+{self.contact_email})"
 
 
 @lru_cache

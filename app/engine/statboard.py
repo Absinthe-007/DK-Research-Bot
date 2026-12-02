@@ -353,6 +353,15 @@ async def _nba(s, as_of: datetime | None = None) -> list[dict]:
                     h.minutes.to_numpy(float), starters,
                     live_starter=live_starter.get(p.player_id) if USE_STARTER_MIN else None,
                 )
+                try:
+                    gap = (pd.Timestamp(g.start_time).date() - h.game_date.max()).days
+                    ramp, _ = B.injury_return_ramp(h.minutes.to_numpy(float), gap_days=float(gap))
+                    min_mu *= ramp
+                    seas_mpg = float(h[h.season == season].minutes.mean()) if (h.season == season).any() else None
+                    shock, _ = B.role_shock_minutes(float(h.minutes.tail(5).mean()), seas_mpg)
+                    min_mu *= shock
+                except Exception:
+                    pass
 
                 tg = team_games.get(side, [])
                 mine = cur_games.get(p.player_id, set())
@@ -590,6 +599,15 @@ async def _nfl(s, as_of: datetime | None = None) -> list[dict]:
                                              wx and wx["wind_mph"], wx and wx["precip_prob"],
                                              wx and wx["temp_f"], "dome" if g.indoor else "open")
                     mean = max(0.0, mu * oppf.get((opp, grp, st), 1.0) * wf * float(vfac.get(st, 1.0)))
+                    if st == "pass_yds":
+                        from app.engine import nfl_volume as NV
+                        mean *= NV.pass_yards_bias("pass_yds")
+                    if st in ("carries", "rush_yds") and side_spr is not None:
+                        from app.engine import matchup as MU
+                        box_f, _ = MU.stacked_box_factor(side_spr, grp if grp != "REC" else "RB")
+                        # RB group only; REC with carries still gets a mild box factor
+                        if grp == "RB":
+                            mean *= box_f
                     sds[st] = max(B_shrink_sd(sd * mean / mu if mu else 0, len(h), mean, cvs[st], 8.0),
                                   0.4 * mean ** 0.5, 0.05)
                     means[st] = mean

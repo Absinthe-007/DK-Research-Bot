@@ -108,3 +108,56 @@ def usage_share(recent_player: float, recent_team: float) -> float | None:
     if recent_team is None or recent_team <= 0 or recent_player is None:
         return None
     return float(min(0.55, max(0.0, recent_player / recent_team)))
+
+
+# Graded board (Dec 2026): pass yards ran ~+5.7 high. Haircut efficiency, not attempts.
+PASS_YARDS_BIAS = 0.93          # multiply pass_yds mean
+PASS_YPA_CAP = 8.2              # refuse implied YPA above this when blending
+
+
+def efficiency_from_volume(attempts: float, yards: float) -> float | None:
+    if attempts is None or attempts <= 0 or yards is None:
+        return None
+    return float(yards / attempts)
+
+
+def share_efficiency_mean(
+    *,
+    team_attempts: float | None,
+    player_share: float | None,
+    player_eff: float | None,
+    ewm_mean: float,
+    blend: float = 0.40,
+    bias: float = 1.0,
+) -> tuple[float, dict]:
+    """team volume × usage share × efficiency, blended with the player's EWMA.
+
+    Returns (mean, audit dict). Falls back to ewm_mean when share/volume missing.
+    """
+    meta: dict = {}
+    if not team_attempts or team_attempts <= 0 or player_share is None or player_share <= 0:
+        mean = float(max(0.0, ewm_mean * bias))
+        return mean, dict(meta, volume_path="ewm_only", bias=bias)
+    usage_vol = allocate_share(team_attempts, player_share)
+    eff = player_eff if player_eff and player_eff > 0 else (
+        ewm_mean / max(usage_vol, 1e-6) if ewm_mean > 0 else None
+    )
+    if eff is None or eff <= 0:
+        mean = blend_usage_mean(ewm_mean, usage_vol, weight=blend) * bias
+        return float(max(0.0, mean)), dict(meta, volume_path="share_only", share=player_share,
+                                           team_att=team_attempts, bias=bias)
+    eff = float(min(PASS_YPA_CAP, max(2.5, eff)))
+    usage_mean = usage_vol * eff
+    mean = blend_usage_mean(ewm_mean, usage_mean, weight=blend) * bias
+    return float(max(0.0, mean)), dict(
+        meta, volume_path="share_eff", share=round(player_share, 4),
+        team_att=round(team_attempts, 2), eff=round(eff, 3),
+        usage_mean=round(usage_mean, 2), bias=bias,
+    )
+
+
+def pass_yards_bias(market_or_stat: str) -> float:
+    key = (market_or_stat or "").lower()
+    if key in ("player_pass_yds", "pass_yds"):
+        return PASS_YARDS_BIAS
+    return 1.0

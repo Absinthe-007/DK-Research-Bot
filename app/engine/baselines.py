@@ -213,3 +213,60 @@ def with_without_factor(rate_with: float, n_with: int, rate_without: float, n_wi
     if not n_without or not rate_with:
         return 1.0
     return shrink(rate_without / rate_with, n_without, 1.0, k)
+
+
+def injury_return_ramp(
+    minutes: np.ndarray,
+    *,
+    gap_days: float | None,
+    typical_mpg: float | None = None,
+    long_gap_days: float = 14.0,
+) -> tuple[float, list[str]]:
+    """Haircut minutes when a player is returning from a long absence.
+
+    Uses the latest healthy MPG as the ceiling and applies a ramp: first game back after
+    2+ weeks ≈ 75% of typical, second week ≈ 88%. Short gaps are a no-op.
+    """
+    flags: list[str] = []
+    x = np.asarray(minutes, float)
+    if len(x) == 0 or gap_days is None or gap_days < long_gap_days:
+        return 1.0, flags
+    base = float(typical_mpg) if typical_mpg and typical_mpg > 0 else float(np.mean(x[-5:]))
+    if base <= 0:
+        return 1.0, flags
+    # Longer the gap, deeper the first-game haircut (floor 70%).
+    extra = min(1.0, (float(gap_days) - long_gap_days) / 28.0)
+    ramp = 0.75 - 0.05 * extra
+    ramp = float(max(0.70, min(0.90, ramp)))
+    flags.append(f"RETURN RAMP x{ramp:.2f} after {gap_days:.0f}d gap (typ {base:.1f} mpg)")
+    return ramp, flags
+
+
+def role_shock_minutes(
+    recent_mpg: float,
+    season_mpg: float | None,
+    *,
+    drop_thr: float = 0.22,
+) -> tuple[float, list[str]]:
+    """When recent minutes crashed vs season role (starter demoted / committee), trust recent."""
+    flags: list[str] = []
+    if not season_mpg or season_mpg <= 0 or recent_mpg <= 0:
+        return 1.0, flags
+    if recent_mpg < season_mpg * (1.0 - drop_thr):
+        # Soft-blend toward the lower recent role rather than a hard replace.
+        target = 0.55 * recent_mpg + 0.45 * (season_mpg * 0.85)
+        fac = target / max(recent_mpg, 1e-6)
+        # Caller multiplies projected minutes by this after setting them from recent;
+        # when recent is already low, fac≈1. Keep a mild further haircut vs stale season hope.
+        fac = float(min(1.0, max(0.85, season_mpg and recent_mpg / season_mpg or 1.0)))
+        if fac < 0.98:
+            flags.append(f"ROLE SHOCK minutes (recent {recent_mpg:.1f} vs season {season_mpg:.1f})")
+        return fac, flags
+    if recent_mpg > season_mpg * (1.0 + drop_thr) and season_mpg >= 18:
+        # Breakout / injury promotion: don't fully trust one hot week — shrink 10% toward season.
+        fac = float(shrink(1.0, 3.0, season_mpg / recent_mpg, 4.0))
+        fac = float(min(1.0, max(0.90, fac)))
+        if fac < 0.99:
+            flags.append(f"ROLE SURGE capped (recent {recent_mpg:.1f} vs season {season_mpg:.1f})")
+        return fac, flags
+    return 1.0, flags

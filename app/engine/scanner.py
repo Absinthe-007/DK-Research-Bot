@@ -24,6 +24,8 @@ from app.engine import odds_math
 from app.engine.projector import MODEL_VERSION, project
 from app.engine.statboard import NBA_STATS, NFL_STATS
 from app.engine.weight_fit import fitted_weights, weight_for
+from app.engine.clv_gate import market_gates, may_flag
+from app.engine import market_veto as MV
 from app.ingestion.common import tracked
 
 # Questionable / Doubtful play-probability floors for auto-flagging.
@@ -166,8 +168,11 @@ async def scan(sport: str) -> int:
         shrink = await current_shrink(s)
         calibrator = await current_calibrator(s)
         mkt_weights = await fitted_weights(s)
-        log.info("%s scan using shrink=%.2f calibrator_fitted=%s fitted_weights=%d",
-                 sport, shrink, calibrator.fitted, len(mkt_weights))
+        gates = await market_gates(s)
+        # Prediction-market fair probs keyed by market (lazy per market_key)
+        pm_cache: dict[str, dict] = {}
+        log.info("%s scan using shrink=%.2f calibrator_fitted=%s fitted_weights=%d clv_gates=%d",
+                 sport, shrink, calibrator.fitted, len(mkt_weights), len(gates))
 
         results = []
         for ck, entries in by_player.items():
@@ -250,13 +255,27 @@ async def scan(sport: str) -> int:
                             res.edge >= st.alt_edge_threshold
                             and st.alt_min_price <= row["price"] <= st.alt_max_price
                         )
-                    if ck[2] in st.no_flag_markets:
-                        res.flagged = False   # projected and shown, but not a play (poor graded record)
+                    if ck[2] in st.no_flag_markets or not may_flag(ck[2], gates, set(st.no_flag_markets)):
+                        res.flagged = False   # projected and shown, but not a play (poor graded record / CLV gate)
+                        if ck[2] in gates and not gates[ck[2]].allow:
+                            res.flags = res.flags + [f"CLV GATE: {gates[ck[2]].reason}"]
                     if anchored is None or proj.inputs.get("suppressed") or is_est:
                         res.flagged = False   # no market anchor / implausible gap / fake price: informational only
                     if p_active < DNP_HARD_SUPPRESS:
                         res.flagged = False
                         res.flags = res.flags + ["DNP HARD SUPPRESS - doubtful/out play-prob too low"]
+                    # Prediction-market veto when Kalshi/Polymarket fair fights our side hard.
+                    if res.flagged:
+                        if ck[2] not in pm_cache:
+                            pm_cache[ck[2]] = await MV.load_pm_overs(s, sport, ck[2])
+                        hit = MV.match_player_fair(
+                            pm_cache[ck[2]], proj.inputs.get("player_name"), float(line),
+                        )
+                        if hit:
+                            veto = MV.decide(row["side"], p_win, hit[0], source=hit[1])
+                            if veto.blocked:
+                                res.flagged = False
+                                res.flags = res.flags + [veto.reason or "PM VETO"]
                     # Honesty gate: after shrink toward fair, claimed edge must still clear min_honest_edge.
                     if res.flagged:
                         ref = (res.fair_prob if res.fair_prob is not None
