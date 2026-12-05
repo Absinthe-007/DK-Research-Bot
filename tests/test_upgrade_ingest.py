@@ -242,6 +242,7 @@ def test_nba_onoff_stops_after_consecutive_failures(monkeypatch):
 
     async def fake_upsert(*a, **k): return 0
 
+    monkeypatch.setattr(nb, "blocked_here", lambda: False)  # the sync skips itself on GitHub Actions; force it to run
     monkeypatch.setattr(nb, "fetch_team_onoff", boom)
     monkeypatch.setattr(nb, "session_scope", lambda: _S())
     monkeypatch.setattr(nb, "upsert", fake_upsert)
