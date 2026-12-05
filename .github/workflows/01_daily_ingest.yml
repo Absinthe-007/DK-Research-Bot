@@ -1,11 +1,12 @@
 name: 01 daily ingest
 
-# 8:00 AM EST = 13:00 UTC. GitHub cron is UTC-only and ignores daylight saving, so this fires at 9:00 AM EDT in summer.
+# 9:00 AM Central, year-round (the schedule uses the America/Chicago time zone, so it follows daylight saving).
 # Pulls the nflverse feeds (snaps, PBP usage, injuries, depth charts), nba_api feeds (game logs, on/off, live lineups),
 # kickoff weather for outdoor NFL games, and a first odds snapshot (the "open" for most lines).
 on:
   schedule:
-    - cron: "0 13 * * *"
+    - cron: "0 9 * * *"
+      timezone: "America/Chicago"
   workflow_dispatch:
     inputs:
       sport:
