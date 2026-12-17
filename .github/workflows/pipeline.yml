@@ -6,6 +6,7 @@ name: pipeline
 #  * once a day (05:41 ET) the nightly job loads box scores, grades picks and prunes.
 # The Postgres database lives as a dump in the "data" release; the dashboard deploys to Pages.
 on:
+  # If these crons ever stop firing (no "schedule" runs on the Actions tab), re-save this file to re-register them.
   schedule:
     - cron: "7,22,37,52 * * * *"
     - cron: "41 9 * * *"
