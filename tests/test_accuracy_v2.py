@@ -55,6 +55,9 @@ def test_share_efficiency_and_pass_bias():
     assert mean < 240.0  # bias + blend pulls off raw ewm when usage implies less
     assert NV.pass_yards_bias("player_pass_yds") == pytest.approx(0.93)
     assert NV.pass_yards_bias("player_receptions") == 1.0
+    assert NV.yardage_bias("rec_yds") == pytest.approx(0.92)
+    assert NV.yardage_bias("player_rush_yds") == pytest.approx(0.92)
+    assert NV.yardage_bias("receptions") == 1.0
 
 
 def test_same_game_kelly_haircut():

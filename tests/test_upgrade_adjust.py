@@ -4,12 +4,12 @@ import pytest
 from app.engine import adjust as adj
 
 
-def test_flag_defaults_on_with_explicit_kill_switch(monkeypatch):
-    # Minutes v2: ON by default; ADJUSTED_PROJECTIONS=0 turns it off.
+def test_flag_defaults_off_with_explicit_enable(monkeypatch):
+    # Graded MAE was worse with the layer on; empty/unset stays off.
     monkeypatch.delenv("ADJUSTED_PROJECTIONS", raising=False)
-    assert adj.adjusted_enabled()
-    monkeypatch.setenv("ADJUSTED_PROJECTIONS", "")   # empty Actions variable still means on
-    assert adj.adjusted_enabled()
+    assert not adj.adjusted_enabled()
+    monkeypatch.setenv("ADJUSTED_PROJECTIONS", "")
+    assert not adj.adjusted_enabled()
     for v in ("1", "true", "YES", "on"):
         monkeypatch.setenv("ADJUSTED_PROJECTIONS", v)
         assert adj.adjusted_enabled()

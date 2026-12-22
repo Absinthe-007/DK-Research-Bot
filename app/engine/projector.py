@@ -29,7 +29,7 @@ from app.engine.distributions import (
 )
 
 log = logging.getLogger(__name__)
-MODEL_VERSION = "v2.4"
+MODEL_VERSION = "v2.5"
 LOOKBACK = 25
 MIN_GAMES = 5
 
@@ -587,6 +587,12 @@ async def _nfl(
             flags.append(f"PASS YDS BIAS x{bias:.2f}")
     except Exception as e:
         log.debug("NFL volume script skipped: %s", e)
+
+    from app.engine import nfl_volume as NV
+    yb = NV.yardage_bias(market_key or expr)
+    if yb != 1.0:
+        mean *= yb
+        flags.append(f"YARDAGE BIAS x{yb:.2f}")
 
     cv = await league_cv(s, "NFL", col, pos)
     sd = max(shrink_sd(sd * mean / mu if mu else sd, len(vals), mean, cv), 0.5 * mean**0.5, 0.25)

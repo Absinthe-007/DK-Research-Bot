@@ -50,7 +50,8 @@ MIN_SHARE = 0.02            # ignore NFL players with less than 2% of the team's
 MIN_FACTOR_CHANGE = 0.01
 LIVE_STATUS = {"INACTIVE": "Out", "ACTIVE": "Active"}
 
-# Default ON (minutes v2). Explicit 0/false/off disables; empty/unset keeps the layer on.
+# Default OFF. Last-30-day graded MAE was worse with the layer on
+# (NBA points 4.58 → 4.71, PRA 5.88 → 6.12). Set ADJUSTED_PROJECTIONS=1 to turn it back on.
 _OFF = frozenset({"0", "false", "no", "off"})
 _ON = frozenset({"1", "true", "yes", "on"})
 
@@ -61,13 +62,11 @@ def usage_pool(mine: list[tuple], idx: int) -> list[tuple]:
 
 
 def adjusted_enabled() -> bool:
-    """ON by default after the Dec 2026 minutes v2 slice (elasticity lowered). Set ADJUSTED_PROJECTIONS=0 to disable."""
-    raw = os.environ.get("ADJUSTED_PROJECTIONS", "1").strip().lower()
-    if raw in _OFF:
-        return False
-    if raw in _ON or raw == "":
+    """OFF by default after the Dec 21 graded check. Set ADJUSTED_PROJECTIONS=1 to enable."""
+    raw = os.environ.get("ADJUSTED_PROJECTIONS", "0").strip().lower()
+    if raw in _ON:
         return True
-    return True
+    return False
 
 
 # ------------------------------------------------------------------ pure core

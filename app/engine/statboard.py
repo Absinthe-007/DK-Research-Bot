@@ -602,6 +602,7 @@ async def _nfl(s, as_of: datetime | None = None) -> list[dict]:
                     if st == "pass_yds":
                         from app.engine import nfl_volume as NV
                         mean *= NV.pass_yards_bias("pass_yds")
+                    mean *= NV.yardage_bias(st)
                     if st in ("carries", "rush_yds") and side_spr is not None:
                         from app.engine import matchup as MU
                         box_f, _ = MU.stacked_box_factor(side_spr, grp if grp != "REC" else "RB")

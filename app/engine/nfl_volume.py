@@ -161,3 +161,18 @@ def pass_yards_bias(market_or_stat: str) -> float:
     if key in ("player_pass_yds", "pass_yds"):
         return PASS_YARDS_BIAS
     return 1.0
+
+
+# Graded Nov 21–Dec 21: receiving and rushing yards ran high.
+# Fit on the prior 30 days (sum actual / sum projected ≈ 0.92) and held out on the next 30:
+# rec_yds MAE 19.33 → 18.84, rush_yds 18.42 → 17.96, with ranges recentered (not narrowed).
+YARDAGE_BIAS = {
+    "rec_yds": 0.92,
+    "player_reception_yds": 0.92,
+    "rush_yds": 0.92,
+    "player_rush_yds": 0.92,
+}
+
+
+def yardage_bias(market_or_stat: str) -> float:
+    return float(YARDAGE_BIAS.get((market_or_stat or "").lower(), 1.0))
