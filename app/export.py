@@ -5,6 +5,7 @@ No prices on the main statboard; full pick ledger, CLV, and steam deltas in `rec
 """
 from __future__ import annotations
 
+import gzip
 import json
 import logging
 from datetime import datetime, timedelta, timezone
@@ -366,12 +367,43 @@ def _log_row(r: dict, sp: str) -> dict:
     return {"d": str(r["d"]), "o": r["opp"], "h": 1 if r["h"] else 0, "pf": r["pf"], "pa": r["pa"], "s": st}
 
 
+PAST = Path(__file__).resolve().parent.parent / "data" / "past_meetings.json.gz"
+
+
+def load_past() -> dict:
+    """Older-season matchups (scripts/build_past_meetings.py). Display only; the page still works without the file."""
+    try:
+        return json.loads(gzip.decompress(PAST.read_bytes()))
+    except Exception as e:
+        log.warning("past meetings file skipped: %s", e)
+        return {"since": {}, "sports": {}}
+
+
+def last_meetings(g: list[dict], opponents: list[str], past: dict, sp: str) -> dict:
+    """{opponent: the last 2 games he actually played against them}. `g` is the database's games, newest first;
+    `past` holds {opponent: rows} from the seasons before the database starts."""
+    out = {}
+    for o in dict.fromkeys(opponents):
+        rows = [_log_row(x, sp) for x in g if x["opp"] == o and (sp != "NBA" or (x["minutes"] or 0) > 0)][:2]
+        oldest = rows[-1]["d"] if rows else "9999"
+        rows += [x for x in past.get(o, []) if x["d"] < oldest]
+        if rows:
+            out[o] = rows[:2]
+    return out
+
+
 async def build_playerlogs(s) -> dict:
-    out: dict = {"generated_at": datetime.now(timezone.utc).isoformat(), "sports": {}}
+    past = load_past()
+    out: dict = {"generated_at": datetime.now(timezone.utc).isoformat(), "since": past["since"], "sports": {}}
     cutoff = (datetime.now(timezone.utc) - timedelta(days=120)).date().isoformat()
     for sp, sql in (("NBA", NBA_LOGS_SQL), ("NFL", NFL_LOGS_SQL)):
         nxt: dict = {}
+        opps: dict[str, list[str]] = {}               # every opponent on the board (next 8 days), not just the next one
+        horizon = datetime.now(timezone.utc) + timedelta(days=8)
         for r in (await s.execute(text(NEXT_SQL), {"sp": sp})).mappings().all():
+            if r["start_time"] < horizon:
+                opps.setdefault(r["h"], []).append(r["a"])
+                opps.setdefault(r["a"], []).append(r["h"])
             nxt.setdefault(r["h"], {"o": r["a"], "h": 1, "d": r["start_time"].isoformat()})
             nxt.setdefault(r["a"], {"o": r["h"], "h": 0, "d": r["start_time"].isoformat()})
         by: dict = {}
@@ -379,7 +411,7 @@ async def build_playerlogs(s) -> dict:
             by.setdefault(r["player_id"], []).append(dict(r))
         ids = [pid for pid, g in by.items() if str(g[0]["d"]) >= cutoff]
         info = {r["id"]: r for r in (await s.execute(
-            text("SELECT id, full_name, position FROM players WHERE sport=:sp AND id = ANY(:ids)"),
+            text("SELECT id, espn_id, full_name, position, team_abbr FROM players WHERE sport=:sp AND id = ANY(:ids)"),
             {"sp": sp, "ids": ids})).mappings().all()}
         res: dict = {}
         for pid in ids:
@@ -393,6 +425,10 @@ async def build_playerlogs(s) -> dict:
                 "l5": [_log_row(x, sp) for x in g[:5]],
                 "vs": [_log_row(x, sp) for x in g if nx and x["opp"] == nx["o"]][:5],
             }
+            mt = last_meetings(g, opps.get(info[pid]["team_abbr"], []),
+                               past["sports"].get(sp, {}).get(info[pid]["espn_id"], {}), sp)
+            if mt:
+                res[str(pid)]["mt"] = mt
         out["sports"][sp] = res
     return out
 

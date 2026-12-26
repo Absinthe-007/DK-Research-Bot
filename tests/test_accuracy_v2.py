@@ -106,3 +106,14 @@ def test_same_game_kelly_haircut():
     assert scales["c"] == 1.0
     out = allocate(cands, bankroll=1000, kelly_fraction=0.25, max_stake_pct=0.05, max_total_exposure_pct=0.5)
     assert out["a"]["stake_pct"] > out["b"]["stake_pct"]
+
+
+def test_last_meetings_played_games_then_older_seasons():
+    from app.export import last_meetings
+    g = [dict(d=f"2026-12-{20 - i}", opp=o, tm="X", h=True, pf=100, pa=90, minutes=m, pts=10, reb=1, ast=1,
+              fg3m=0, stl=0, blk=0, tov=0) for i, (o, m) in enumerate([("BOS", 0), ("BOS", 30), ("LAL", 25), ("BOS", 20), ("BOS", 31)])]
+    old = {"LAL": [{"d": "2025-01-05", "o": "LAL"}, {"d": "2024-11-01", "o": "LAL"}], "BOS": [{"d": "2025-01-01", "o": "BOS"}]}
+    out = last_meetings(g, ["BOS", "LAL", "MIA", "BOS"], old, "NBA")
+    assert list(out) == ["BOS", "LAL"]
+    assert [r["s"]["minutes"] for r in out["BOS"]] == [30.0, 20.0]        # skips the game he sat out
+    assert [r["d"] for r in out["LAL"]] == ["2026-12-18", "2025-01-05"]   # tops up from older seasons

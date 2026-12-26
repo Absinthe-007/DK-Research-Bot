@@ -348,6 +348,32 @@ function cell(p, st) {
   return `<td title="${esc(tip)}"><span class="v">${fmt(mean, st)}</span>${bump ? `<span class="ar ${bump === "up" ? "pos" : "neg"}" title="Teammate out: usage ${bump === "up" ? "up" : "down"} (was ${esc(fmt(orig, st))})">${bump === "up" ? "⬆" : "⬇"}</span>` : ""}${anch ? '<span class="anch">●</span>' : ""}${sub}</td>`;
 }
 
+/* Last two games this player played against the team he faces in this game. The game logs load on the first click. */
+let LOGS = null, LOGS_REQ = null;
+function needLogs() {
+  if (!LOGS_REQ) LOGS_REQ = fetch("data/playerlogs.json?" + Date.now()).then(r => r.ok ? r.json() : Promise.reject())
+    .then(x => { LOGS = x; }).catch(() => { LOGS = {sports: {}, failed: true}; }).then(render);
+}
+function meetings(p, cols) {
+  const S = BOARD.sports[SPORT], g = (S.games || []).find(x => x.id === p.g);
+  if (!g) return "";
+  const opp = p.team === g.home ? g.away : g.home;
+  const wrap = body => `<div style="margin-top:10px"><b style="font-size:12px">Last 2 games against ${esc(opp)}</b>${body}</div>`;
+  const note = t => wrap(`<div style="font-size:12px;color:var(--muted);margin-top:4px">${t}</div>`);
+  if (!LOGS) { needLogs(); return note("Loading…"); }
+  if (LOGS.failed) return note("Couldn't load past games. Refresh the page to try again.");
+  const l = (LOGS.sports[SPORT] || {})[p.id];
+  const last = ((l && l.mt) || {})[opp] || [], since = (LOGS.since || {})[SPORT];
+  if (!last.length) return note(`No past games against ${esc(opp)}${since ? ` (checked back to ${since})` : ""}.`);
+  const stats = cols.filter(c => c !== "td_prob");
+  const col = f => last.map(x => `<b class="num" style="width:92px;text-align:right;color:var(--text)">${f(x)}</b>`).join("");
+  const row = (label, f) => `<div style="display:flex;font-size:12px;color:var(--muted);margin-top:3px"><span style="flex:1">${label}</span>${col(f)}</div>`;
+  return wrap(`<div class="dc" style="max-width:320px;margin-top:8px">
+      ${row("Date", x => when(x.d + "T12:00", {month: "short", day: "numeric", year: "numeric"}))}
+      ${row("Result", x => `${x.h ? "vs" : "@"} ${x.pf == null || x.pa == null ? "–" : `${x.pf > x.pa ? "W" : x.pf < x.pa ? "L" : "T"} ${x.pf}–${x.pa}`}`)}
+      ${stats.map(c => row(esc(S.labels[c] || c), x => fmtR(x.s[c] || 0))).join("")}</div>${last.length < 2 ? `<div style="font-size:11px;color:var(--muted);margin-top:6px">Only one game against ${esc(opp)}${since ? ` since ${since}` : ""}.</div>` : ""}`);
+}
+
 function detailRow(p, cols) {
   const S = BOARD.sports[SPORT], lines = Object.entries(p.ln || {});
   const cards = lines.map(([st, l]) => {
@@ -361,7 +387,8 @@ function detailRow(p, cols) {
   const bits = Object.entries(p.s).filter(([k]) => cols.includes(k)).map(([st, v]) => `<b>${esc(S.labels[st] || st)}</b> last 5 ${fmt(v[4], st)} · season ${fmt(v[5], st)}`);
   return `<tr class="det"><td colspan="${cols.length + 1}">${p.status ? `<span class="tag red">${esc(p.status)}${p.injury ? " · " + esc(p.injury) : ""}</span> ` : ""}
     <span style="color:var(--muted);font-size:12px">Based on ${p.n} recent games · ${bits.join(" &nbsp;|&nbsp; ")}</span>
-    ${cards ? `<div class="dgrid">${cards}</div><div style="font-size:11px;color:var(--muted);margin-top:6px">${lines.some(([, l]) => l.est) ? "* DraftKings price not published by the feed; line only. " : ""}Chances are the model's, not DraftKings'.</div>` : ""}</td></tr>`;
+    ${cards ? `<div class="dgrid">${cards}</div><div style="font-size:11px;color:var(--muted);margin-top:6px">${lines.some(([, l]) => l.est) ? "* DraftKings price not published by the feed; line only. " : ""}Chances are the model's, not DraftKings'.</div>` : ""}
+    ${meetings(p, cols)}</td></tr>`;
 }
 
 function table(players, cols) {
