@@ -19,7 +19,7 @@ from app.engine.risk import game_risk, pick_news
 from app.ingestion.http import http
 from app.engine.calibration import DEFAULT_SHRINK, apply_shrink, fit_shrink
 from app.engine.odds_math import devig_shin, implied_prob
-from app.engine.record import breakdown
+from app.engine.record import breakdown, side_record
 from app.engine.scanner import jsonable
 from app.engine.statboard import NBA_STATS, NFL_STATS
 
@@ -191,6 +191,12 @@ SELECT pk.sport, pk.game_id, pk.player_id, pk.market_key, pk.kind, pk.side,
 FROM picks pk JOIN games g ON g.id=pk.game_id
 WHERE pk.result IN ('win','loss','push')
   AND g.start_time > now() - interval '30 days'
+"""
+
+# Every graded over/under pick since launch, for the over vs under scorecard.
+PICKS_SIDE_SQL = """
+SELECT sport, kind, side, price, model_prob, result, profit_units
+FROM picks WHERE kind='ou' AND result IN ('win','loss')
 """
 
 # Plays currently flagged for upcoming games (the model's biggest disagreements with DraftKings).
@@ -571,11 +577,13 @@ async def export() -> Path:
                 sm["avg_model_prob_raw"] = sm["avg_model_prob"]
                 if rows_:
                     sm["avg_model_prob"] = sum(honest(r["model_prob"], r["edge"])[0] for r in rows_) / len(rows_)
+            sides = side_record([dict(r) for r in (await s.execute(text(PICKS_SIDE_SQL))).mappings().all()])
             board["record"] = jsonable({
                 "summary": summ,
                 "recent": recent,
                 "leans": leans,
                 "shrink": shrink,
+                "sides": sides,
                 "breakdown": breakdown([
                     {**r, "model_prob": honest(r["model_prob"], r.get("edge"))[0]} for r in graded_rows
                 ]),

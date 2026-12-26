@@ -163,16 +163,28 @@ def pass_yards_bias(market_or_stat: str) -> float:
     return 1.0
 
 
-# Graded Nov 21–Dec 21: receiving and rushing yards ran high.
-# Fit on the prior 30 days (sum actual / sum projected ≈ 0.92) and held out on the next 30:
-# rec_yds MAE 19.33 → 18.84, rush_yds 18.42 → 17.96, with ranges recentered (not narrowed).
+# Model-only projections (no DraftKings line). Graded Oct 27–Dec 21, sum(actual) / sum(projected):
+#   rec_yds 0.93 (n=1100), receptions 0.95 (n=1514), rush_yds 1.03 (n=540, so no haircut).
 YARDAGE_BIAS = {
     "rec_yds": 0.92,
     "player_reception_yds": 0.92,
-    "rush_yds": 0.92,
-    "player_rush_yds": 0.92,
+    "receptions": 0.95,
+    "player_receptions": 0.95,
 }
 
 
 def yardage_bias(market_or_stat: str) -> float:
     return float(YARDAGE_BIAS.get((market_or_stat or "").lower(), 1.0))
+
+
+# Line-anchored projections. A prop line is a MEDIAN; turning it into a mean through a wide, skewed
+# distribution overshoots, and YARDAGE_BIAS cannot reach it because the scan's slate calibration cancels it.
+# Graded ratios: rec_yds 0.905 (n=549), rush_yds 0.859 (n=242), receptions 0.852 (n=135, rounded toward 1).
+# Fit before Nov 30, checked on Nov 30–Dec 21: MAE rec_yds 23.24 -> 22.64, rush_yds 24.96 -> 23.40,
+# receptions 1.88 -> 1.80. Applied to the displayed expected stat only; the scanner's over/under
+# chances keep the uncorrected distribution, whose median (what a line is about) is already right.
+ANCHORED_BIAS = {"rec_yds": 0.90, "rush_yds": 0.86, "receptions": 0.87}
+
+
+def anchored_bias(stat: str) -> float:
+    return float(ANCHORED_BIAS.get((stat or "").lower(), 1.0))

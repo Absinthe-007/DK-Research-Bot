@@ -29,7 +29,7 @@ from app.engine.distributions import (
 )
 
 log = logging.getLogger(__name__)
-MODEL_VERSION = "v2.5"
+MODEL_VERSION = "v2.6"
 LOOKBACK = 25
 MIN_GAMES = 5
 

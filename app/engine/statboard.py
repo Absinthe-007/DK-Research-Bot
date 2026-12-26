@@ -247,6 +247,9 @@ def _rows_for(sport, game, p, stat_means, sds, families, last5, season_avg, n, a
         anchored = False
         if mk and (game, p, mk) in anchors:
             mean, anchored = float(anchors[(game, p, mk)]), True
+            if sport == "NFL":
+                from app.engine import nfl_volume as NV
+                mean *= NV.anchored_bias(st)
         resolved_means[st] = mean
         resolved_anchored[st] = anchored
 

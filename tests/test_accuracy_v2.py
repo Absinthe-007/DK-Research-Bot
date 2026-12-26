@@ -56,8 +56,28 @@ def test_share_efficiency_and_pass_bias():
     assert NV.pass_yards_bias("player_pass_yds") == pytest.approx(0.93)
     assert NV.pass_yards_bias("player_receptions") == 1.0
     assert NV.yardage_bias("rec_yds") == pytest.approx(0.92)
-    assert NV.yardage_bias("player_rush_yds") == pytest.approx(0.92)
-    assert NV.yardage_bias("receptions") == 1.0
+    assert NV.yardage_bias("player_rush_yds") == 1.0      # model-only rushing never ran high
+    assert NV.yardage_bias("receptions") == pytest.approx(0.95)
+
+
+def test_anchored_bias_only_moves_nfl_rows_with_a_line():
+    from app.engine.statboard import _rows_for
+    def run(sport, stat, mk, anchors):
+        return _rows_for(sport, 1, 2, {stat: 40.0}, {stat: 20.0}, {stat: "gamma"}, {}, {}, 10, anchors, {stat: mk})[0]
+    mk = "player_reception_yds"
+    r = run("NFL", "rec_yds", mk, {(1, 2, mk): 50.0})
+    assert r["mean"] == pytest.approx(45.0) and r["anchored"] and r["model_mean"] == 40.0
+    assert r["lo"] < r["mean"] < r["hi"]
+    assert run("NFL", "rec_yds", mk, {})["mean"] == 40.0                       # no line: untouched here
+    assert run("NBA", "pts", "player_points", {(1, 2, "player_points"): 50.0})["mean"] == 50.0
+
+
+def test_side_record_counts_two_way_picks_only():
+    from app.engine.record import side_record
+    p = lambda side, result, kind="ou": dict(sport="NFL", kind=kind, side=side, price=-110, model_prob=.55,
+                                             result=result, profit_units=.91 if result == "win" else -1.0)
+    out = side_record([p("Over", "win"), p("Over", "loss"), p("Under", "win"), p("Under", "push"), p("Over", "win", "alt")])
+    assert [(r["side"], r["n"], r["wins"], r["losses"]) for r in out["NFL"]] == [("Over", 2, 1, 1), ("Under", 1, 1, 0)]
 
 
 def test_same_game_kelly_haircut():

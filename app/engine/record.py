@@ -157,3 +157,12 @@ def breakdown(rows: list[dict]) -> dict:
             "clv": clv(all_rs),
         }
     return out
+
+
+def side_record(rows: list[dict]) -> dict:
+    """{sport: [{side, ...summary}]} for two-way over/under picks. Alt lines are left out: they only come as overs."""
+    by: dict[str, dict[str, list[dict]]] = defaultdict(lambda: defaultdict(list))
+    for r in rows:
+        if r.get("kind") == "ou" and r.get("side") in ("Over", "Under") and r.get("result") in ("win", "loss"):
+            by[r["sport"]][r["side"]].append(r)
+    return {sp: [{"side": sd, **_summary(d[sd])} for sd in ("Over", "Under") if sd in d] for sp, d in by.items()}
