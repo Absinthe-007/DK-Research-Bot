@@ -103,6 +103,17 @@ USE_STAT_HL = bool(TUNE.get("stat_hl", 0))
 USE_STARTER_MIN = bool(TUNE.get("starter_min_prior", 0))
 
 
+# NBA graded ratios, sum(actual) / sum(projected), Oct 26-Dec 25. Only stats that ran high in BOTH the first 60% and the
+# last 40% of games are here, rounded toward 1; minutes, threes and blocks showed no steady lean.
+#   no line:  pts 0.940 (n=2858), reb 0.965 (n=3076), tov 0.956 (n=6865)
+#   DK line:  reb 0.968 (n=3789), ast 0.976 (n=2908), stl 0.921 (n=754)
+# Display only: the scanner's over/under chances do not use these.
+NBA_BIAS = {
+    False: {"pts": 0.95, "reb": 0.97, "tov": 0.96},
+    True: {"reb": 0.97, "ast": 0.98, "stl": 0.94},
+}
+
+
 async def _game_lines(s, games: pd.DataFrame, now: datetime) -> dict:
     """{game_id: {"total": float|None, "spread_home": float|None}} - latest DK lines captured before `now`."""
     if games.empty:
@@ -250,15 +261,17 @@ def _rows_for(sport, game, p, stat_means, sds, families, last5, season_avg, n, a
             if sport == "NFL":
                 from app.engine import nfl_volume as NV
                 mean *= NV.anchored_bias(st)
+        if sport == "NBA":
+            mean *= NBA_BIAS[anchored].get(st, 1.0)
         resolved_means[st] = mean
         resolved_anchored[st] = anchored
 
     # Keep NBA PRA additive with component PTS + REB + AST if components were anchored
     if sport == "NBA" and "pra" in resolved_means:
         comp_sum = resolved_means.get("pts", 0.0) + resolved_means.get("reb", 0.0) + resolved_means.get("ast", 0.0)
-        if not resolved_anchored["pra"] and any(resolved_anchored.get(c, False) for c in ("pts", "reb", "ast")):
+        if not resolved_anchored["pra"]:
             resolved_means["pra"] = comp_sum
-            resolved_anchored["pra"] = True
+            resolved_anchored["pra"] = any(resolved_anchored.get(c, False) for c in ("pts", "reb", "ast"))
 
     for st, model_mean in stat_means.items():
         mean = resolved_means[st]

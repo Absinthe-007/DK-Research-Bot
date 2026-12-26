@@ -72,6 +72,20 @@ def test_anchored_bias_only_moves_nfl_rows_with_a_line():
     assert run("NBA", "pts", "player_points", {(1, 2, "player_points"): 50.0})["mean"] == 50.0
 
 
+def test_nba_bias_keeps_pra_equal_to_its_parts():
+    from app.engine.statboard import NBA_STATS, _rows_for
+    means = {"minutes": 30.0, "pts": 20.0, "reb": 10.0, "ast": 5.0, "pra": 35.0}
+    mks, fam = {k: NBA_STATS[k][2] for k in means}, {k: NBA_STATS[k][1] for k in means}
+    def run(anchors):
+        return {r["stat"]: r for r in _rows_for("NBA", 1, 2, means, {k: 4.0 for k in means}, fam, {}, {}, 10, anchors, mks)}
+    r = run({})
+    assert (r["minutes"]["mean"], r["pts"]["mean"], r["reb"]["mean"], r["ast"]["mean"]) == (30.0, 19.0, 9.7, 5.0)
+    assert r["pra"]["mean"] == pytest.approx(33.7) and not r["pra"]["anchored"]
+    r = run({(1, 2, "player_rebounds"): 8.0, (1, 2, "player_points"): 22.0})
+    assert r["pts"]["mean"] == 22.0 and r["reb"]["mean"] == pytest.approx(7.76)
+    assert r["pra"]["mean"] == pytest.approx(34.76) and r["pra"]["anchored"]
+
+
 def test_side_record_counts_two_way_picks_only():
     from app.engine.record import side_record
     p = lambda side, result, kind="ou": dict(sport="NFL", kind=kind, side=side, price=-110, model_prob=.55,
