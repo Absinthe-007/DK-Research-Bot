@@ -54,22 +54,6 @@ button{font:inherit;color:inherit;cursor:pointer}
 .seg.sm button{padding:5px 11px;font-size:11px}
 .accbtn{display:inline-flex;align-items:center;gap:7px;background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:999px;padding:9px 16px;font:700 12px var(--body);letter-spacing:.1em;text-transform:uppercase;text-decoration:none;transition:border-color .15s,color .15s,transform .15s,background .15s}
 .accbtn:hover{border-color:var(--accent);color:var(--accent);transform:translateY(-1px)}
-.kalshi{background:#00d190;border-color:#00d190;color:#04140e}
-.kalshi:hover{background:#00e8a0;border-color:#00e8a0;color:#04140e}
-.kalshi svg{flex:none}
-.combos{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin:4px 0 8px;animation:rise .5s .06s ease both}
-.combo{background:linear-gradient(160deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:var(--radius);padding:14px 15px;display:flex;flex-direction:column;gap:10px}
-.combo .ct{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
-.combo .ct h3{margin:0;font:400 18px/1.1 var(--head);letter-spacing:.02em}
-.combo .ct p{margin:4px 0 0;font-size:12px;color:var(--muted)}
-.combo ol{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
-.combo li{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;background:color-mix(in srgb,var(--panel) 70%,transparent);border:1px solid var(--line)}
-.combo li .who{flex:1;min-width:0}
-.combo li .who b{display:block;font:700 13px var(--body)}
-.combo li .who span{font-size:11.5px;color:var(--muted)}
-.combo li .prob{font:400 16px/1 var(--head);color:var(--accent)}
-.combo .note{font-size:11.5px;color:var(--muted);margin:0}
-.combo li .num{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font:700 11px var(--body);background:color-mix(in srgb,var(--accent) 22%,var(--panel));color:var(--accent)}
 .iconbtn{width:38px;height:38px;border-radius:50%;background:var(--panel);border:1px solid var(--line);color:var(--muted);transition:border-color .15s,color .15s}
 .iconbtn:hover{border-color:var(--accent);color:var(--accent)}
 .hero-line{height:3px;width:120px;margin:4px 0 10px;border-radius:3px;background:linear-gradient(90deg,var(--accent),transparent);transform-origin:left;animation:pulseLine 2.8s ease-in-out infinite}
@@ -276,9 +260,6 @@ footer .rg{margin-top:6px}
 
   <div class="sec" style="margin-top:6px"><h2>Today's slate</h2><span class="hint" id="slatehint"></span></div>
   <div class="board" id="slate"></div>
-
-  <div class="sec" id="picksSec"><h2>Picks to take</h2><span class="hint">Highest model hit chance · build these yourself on Kalshi · research only</span></div>
-  <div class="combos" id="combos"></div>
 
   <div class="sec"><h2>Scorecard</h2><span class="hint">Last 30 days, checked against final box scores</span></div>
   <div class="stamp" id="stamp"></div>
@@ -716,7 +697,6 @@ function render() {
   $("#slate").innerHTML = strip || `<div class="empty" style="flex:1">${games.length ? "Projections are posted about a day before each game." : "No upcoming games."}</div>`;
   const rk = new Set(pg.flatMap(g => rough(g).map(x => x.k)));
   $("#slatehint").innerHTML = pg.length ? `${pg.length} game${pg.length === 1 ? "" : "s"} · tap one to focus` + ["rain", "snow", "wind"].filter(k => rk.has(k)).map(k => `<i class="wxkey ${k}"></i>${k}`).join("") : "";
-  renderCombos();
 
   const first = pg.length ? new Date(pg[0].start_time).getTime() : 0, span = SPORT === "NFL" ? 8 * 86400e3 : 30 * 3600e3;
   const playing = [...new Set(pg.filter(g => new Date(g.start_time).getTime() < first + span).flatMap(g => [g.away, g.home]))].sort();
@@ -773,60 +753,6 @@ function render() {
   $("#clear").hidden = !(q || GAME || TEAM || POS || ONLY);
 }
 
-/* ---------- Picks to take (lists only — no Kalshi deep links) ---------- */
-let COMBOS = null;
-function comboCardsForSport() {
-  const all = (COMBOS && COMBOS.cards) || (BOARD && BOARD.combos && BOARD.combos.cards) || [];
-  const filtered = all.filter(c => {
-    if (c.sport) return c.sport === SPORT;
-    if (SPORT === "NBA") return /^NBA/i.test(c.title) || (c.kind === "day_value" && /NBA/i.test(c.sub || ""));
-    return /TNF|Sunday|MNF|NFL/i.test(c.title) || (c.kind === "day_value" && /NFL/i.test(c.sub || ""));
-  });
-  return filtered.sort((a, b) => {
-    const rank = c => {
-      if (c.kind === "day_value") return -1;
-      const t = c.title || "";
-      return /highest hit/i.test(t) ? 0 : /better price/i.test(t) ? 1 : 2;
-    };
-    const d = rank(a) - rank(b);
-    if (d) return d;
-    return String(a.day || a.title).localeCompare(String(b.day || b.title));
-  });
-}
-function renderCombos() {
-  const box = $("#combos");
-  if (!box) return;
-  const cards = comboCardsForSport();
-  if (!cards.length || !cards.some(c => (c.legs || []).length)) {
-    box.innerHTML = `<div class="combo"><p class="note">Picks build on each board refresh. Run a pipeline refresh if this is empty.</p></div>`;
-    return;
-  }
-  const STAT_L = {pts:"points",reb:"rebounds",ast:"assists",pra:"PRA",pass_yds:"pass yds",rec_yds:"rec yds",receptions:"receptions",winner:"to win"};
-  box.innerHTML = cards.map((c) => {
-    const legs = c.legs || [];
-    if (!legs.length) return `<div class="combo"><div class="ct"><div><h3>${esc(c.title)}</h3></div></div><p class="note">Nothing qualified on the current board.</p></div>`;
-    return `<div class="combo">
-      <div class="ct"><div><h3>${esc(c.title)}</h3><p>${esc(c.sub || "Model hit chance")}</p></div></div>
-      <ol>${legs.map((l, i) => {
-        const headline = l.kind === "ml" ? `${esc(l.team)} to win`
-          : `${esc(l.player)} ${l.threshold}+ ${esc(STAT_L[l.stat] || l.stat)}`;
-        return `<li>
-        <span class="num">${i + 1}</span>
-        ${logo(l.team)}
-        <div class="who"><b>${headline}</b><span>${esc(l.game)}${l.mean != null ? ` · proj ${esc(l.mean)}` : ""}</span></div>
-        <div class="prob">${pct(l.p)}</div>
-      </li>`;
-      }).join("")}</ol>
-      <p class="note">${c.kind === "day_value"
-        ? `Day slate value combo · model joint hit ~${c.joint_p != null ? pct(c.joint_p) : "—"}${c.fair_payout != null ? ` · fair ~${Number(c.fair_payout).toFixed(1)}× if legs independent` : ""}. Research tool, not advice.`
-        : "Ranked by DK projection hit chance. Build the combo yourself on Kalshi. Research tool, not advice."}</p>
-    </div>`;
-  }).join("");
-}
-if ($("#jumpPicks")) $("#jumpPicks").onclick = () => {
-  const t = $("#picksSec");
-  if (t) t.scrollIntoView({ behavior: "smooth", block: "start" });
-};
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
   SPORT = b.dataset.s; GAME = ""; TEAM = ""; POS = ""; SORT = ""; OPEN.clear();
@@ -838,12 +764,8 @@ $("#q").oninput = render;
 $("#clear").onclick = () => { $("#q").value = ""; GAME = TEAM = POS = ""; ONLY = false; $("#onlyline").checked = false; render(); };
 document.addEventListener("keydown", e => { if (e.key === "/" && document.activeElement !== $("#q")) { e.preventDefault(); $("#q").focus(); } });
 
-Promise.all([
-  fetch("data/board.json?" + Date.now()).then(r => r.json()),
-  fetch("data/combos.json?" + Date.now()).then(r => r.ok ? r.json() : null).catch(() => null),
-]).then(([b, combos]) => {
+fetch("data/board.json?" + Date.now()).then(r => r.json()).then(b => {
   BOARD = b;
-  COMBOS = b.combos || combos;
   if (!(b.sports.NBA?.players || []).length && (b.sports.NFL?.players || []).length) {
     SPORT = "NFL"; document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x.dataset.s === "NFL"));
   }
