@@ -252,10 +252,8 @@ footer .rg{margin-top:6px}
       <dt>Projection</dt><dd>The model's best guess for a player's stat in tonight's game, for example 25 points.</dd>
       <dt>DraftKings line</dt><dd>The number the sportsbook sets for that stat. A bet is on whether the player goes <b>Over</b> or stays <b>Under</b> it. ▲ means the model's guess is above the line, ▼ below.</dd>
       <dt>Odds (−110, +150)</dt><dd>The price of a bet. −110 means you risk $110 to win $100. +150 means you risk $100 to win $150. Hover over any odds to see this. The sportsbook builds in a fee, so a pick usually has to win 52–55% of the time just to break even.</dd>
-      <dt>Model's chance and edge</dt><dd>How likely the model thinks a pick is to win, and how much higher that is than the odds imply. Bigger edge means the model disagrees with DraftKings more.</dd>
-      <dt>Result per $100 bet</dt><dd>If you had bet the same amount on every pick, how much you would have won or lost for each $100 bet. A minus sign means a loss.</dd>
-      <dt>Combo stats and alt lines</dt><dd>Pts+Reb+Ast adds three stats together. An alt line is an "at least X" bet instead of a simple over/under.</dd>
-      <dt>Not betting advice</dt><dd>This is a research tool. The picks have not beaten the sportsbook's fee so far.</dd>
+      <dt>Model's chance</dt><dd>Click a player to see how likely the model thinks he is to go over or under each DraftKings line.</dd>
+      <dt>Not betting advice</dt><dd>This is a research tool. Projections are estimates and can be wrong.</dd>
     </dl></details>
 
   <div class="sec" style="margin-top:6px"><h2>Today's slate</h2><span class="hint" id="slatehint"></span></div>
@@ -286,17 +284,6 @@ footer .rg{margin-top:6px}
   <div class="sec" id="winnersSec"><h2>Projected winners</h2><span class="hint" id="winhint"></span></div>
   <div class="tablewrap" style="max-height:none"><table class="t" id="winners"></table></div>
 
-  <div class="sec"><h2>Where the model disagrees with DraftKings</h2><span class="hint">Today's biggest differences</span></div>
-  <p class="note" id="leansnote"></p>
-  <label class="note" style="display:block;margin:4px 0"><input type="checkbox" id="usageOnly"> Only plays moved by teammates being out (⬆/⬇ column)</label>
-  <div class="tablewrap"><table class="t" id="leans"></table></div>
-
-  <div class="sec"><h2>Track record</h2><span class="hint">Every pick the model made, checked against what actually happened</span></div>
-  <div class="cards" id="rec"></div>
-  <div id="sides"></div>
-  <div id="breakdown"></div>
-  <div class="tablewrap" style="margin-top:10px"><table class="t" id="recent-picks"></table></div>
-
   <div class="sec"><h2>Accuracy by stat</h2><span class="hint">Average miss · share of lines inside the projected range</span></div>
   <div class="acc" id="acc"></div>
 
@@ -315,18 +302,10 @@ const store = { get(k, d) { try { return localStorage.getItem(k) ?? d; } catch (
 const fmtR = v => v == null ? "–" : Number.isInteger(+v) ? String(+v) : (Math.abs(v) >= 20 ? Math.round(v) : (+v).toFixed(1));
 const fmt = (v, st) => v == null ? "–" : st === "td_prob" ? Math.round(v * 100) + "%" : (Math.abs(v) >= 20 ? Math.round(v) : (+v).toFixed(1));
 const price = p => p == null ? "–" : (p > 0 ? "+" : "") + p;
-const priceTip = p => p == null ? "–" : `<span title="${p < 0 ? `Bet $${-p} to win $100` : `Bet $100 to win $${p}`}">${price(p)}</span>`;
-const SIDE_TIP = s => s === "Over" ? "Bet that the player goes above this number" : "Bet that the player stays below this number";
-const per100 = v => v == null ? "–" : `${v >= 0 ? "+$" : "−$"}${Math.abs(v * 100).toFixed(2)}`;
 const pct = v => v == null ? "–" : Math.round(v * 100) + "%";
 const signed = v => v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toString().replace(/^0\./, "0.");
 let BOARD = null, SPORT = "NBA", GAME = "", TEAM = "", POS = "", OPEN = new Set(), SORT = "", MODE = store.get("dk-mode", "line"), ONLY = false;
 
-const MARKET = {player_points:"Points",player_rebounds:"Rebounds",player_assists:"Assists",player_threes:"3PT made",player_blocks:"Blocks",player_steals:"Steals",
-  player_steals_blocks:"Stl+Blk",player_points_rebounds_assists:"Pts+Reb+Ast",player_points_rebounds:"Pts+Reb",player_points_assists:"Pts+Ast",player_rebounds_assists:"Reb+Ast",
-  player_pass_yds:"Pass yds",player_pass_tds:"Pass TDs",player_pass_completions:"Completions",player_pass_attempts:"Pass att",player_pass_interceptions:"INTs",
-  player_rush_yds:"Rush yds",player_rush_attempts:"Rush att",player_receptions:"Receptions",player_reception_yds:"Rec yds",player_rush_reception_yds:"Rush+Rec yds",
-  player_pass_rush_yds:"Pass+Rush yds",player_anytime_td:"Anytime TD"};
 const NFL_TABLES = [
   ["Quarterbacks", ["QB"], ["completions", "pass_attempts", "pass_yds", "pass_tds", "interceptions", "carries", "rush_yds"]],
   ["Running backs", ["RB", "FB"], ["carries", "rush_yds", "rush_tds", "targets", "receptions", "rec_yds", "td_prob"]],
@@ -492,16 +471,16 @@ function accSummary(S, win = "30d") {
 }
 
 const d7 = html => `<div class="d7">${html}</div>`;
-function stampLine(S, rec) {
-  const W = S.winners || {}, last = [W.last_game, rec && rec.last_game].filter(Boolean).map(x => new Date(x).getTime()).sort((a, b) => b - a)[0];
+function stampLine(S) {
+  const W = S.winners || {}, last = W.last_game && new Date(W.last_game).getTime();
   if (!last) return "";
   const ago = (Date.now() - last) / 36e5, agoTxt = ago < 1 ? "under an hour ago" : ago < 36 ? `${Math.round(ago)}h ago` : `${Math.round(ago / 24)} days ago`;
-  const g = W.n24h || 0, p = rec && rec.n24h || 0;
-  return `Graded through <b>${when(new Date(last).toISOString(), {weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"})}</b> (${agoTxt}) · last 24h: <b>${g}</b> new game${g === 1 ? "" : "s"}, <b>${p}</b> new graded pick${p === 1 ? "" : "s"}`;
+  const g = W.n24h || 0;
+  return `Graded through <b>${when(new Date(last).toISOString(), {weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"})}</b> (${agoTxt}) · last 24h: <b>${g}</b> new game${g === 1 ? "" : "s"}`;
 }
 function heroCards(S) {
-  const R = accSummary(S), R7 = accSummary(S, "7d"), rec = ((BOARD.record || {}).summary || []).find(r => r.sport === SPORT);
-  $("#stamp").innerHTML = stampLine(S, rec);
+  const R = accSummary(S), R7 = accSummary(S, "7d");
+  $("#stamp").innerHTML = stampLine(S);
   const c1 = R.all == null ? `<div class="card"><div class="k">Projection accuracy</div><div class="sub" style="margin-top:8px">No finished games graded yet.</div></div>` :
     `<div class="card"><div class="k">Stat lines in range</div><div class="big num">${Math.round(R.all * 100)}<small>%</small></div>
       <div class="sub">Average across all ${R.ks.length} projected stats. How often the real stat landed inside the predicted range. A well-tuned model lands about <b>60%</b>; higher means the ranges are on the wide side.</div>
@@ -509,13 +488,10 @@ function heroCards(S) {
   const c2 = R.core == null ? "" : `<div class="card"><div class="k">Headline stats in range</div><div class="big num">${Math.round(R.core * 100)}<small>%</small></div>
       <div class="sub">${R.miss.join(" · ")}<br>average miss per player-game</div>
       <div class="bar"><i style="width:${R.core * 100}%"></i><u style="left:60%"></u></div>${R7.core == null ? "" : d7(`Last 7 days: <b>${Math.round(R7.core * 100)}%</b> · ${R7.miss.join(" · ")}`)}</div>`;
-  const hit = rec && rec.n ? rec.wins / rec.n : null, roi = rec && rec.n ? rec.units / rec.n : null;
-  const c3 = !rec || !rec.n ? "" : `<div class="card"><div class="k">Model's picks, checked</div><div class="big num ${roi >= 0 ? "pos" : "neg"}">${per100(roi)}<small>per $100 bet</small></div>
-      <div class="sub"><b>${rec.wins}–${rec.losses}</b> (won ${pct(hit)} of picks) · <b class="${rec.units >= 0 ? "pos" : "neg"}" title="1 unit = one standard bet">${rec.units >= 0 ? "+" : "−"}${Math.abs(rec.units).toFixed(1)} units</b><br>After adjusting for past over-confidence, the model's chance averages ${pct(rec.avg_model_prob)}${rec.avg_model_prob_raw ? ` (raw ${pct(rec.avg_model_prob_raw)})` : ""}. The sportsbook's built-in fee means a pick needs roughly 52–55% to break even.</div>${rec.n7 ? d7(`Last 7 days: <b>${rec.wins7}–${rec.losses7}</b> · <b class="${rec.units7 >= 0 ? "pos" : "neg"}">${per100(rec.units7 / rec.n7)}</b> per $100`) : ""}</div>`;
   const W = S.winners, c4 = !W || !W.n ? "" : `<div class="card"><div class="k">Winner picks</div><div class="big num">${Math.round(W.correct / W.n * 100)}<small>% right</small></div>
       <div class="sub"><b>${W.correct}–${W.n - W.correct}</b> straight up on ${W.n} finished games. The picks were ${pct(W.avg_prob)} confident on average, so they are well calibrated.</div>
       <div class="bar"><i style="width:${W.correct / W.n * 100}%"></i><u style="left:${(W.avg_prob || 0) * 100}%" title="Average confidence"></u></div>${W.n7 ? d7(`Last 7 days: <b>${Math.round(W.correct7 / W.n7 * 100)}%</b> right (${W.correct7}–${W.n7 - W.correct7})`) : ""}</div>`;
-  return c4 + c1 + c2 + c3;
+  return c4 + c1 + c2;
 }
 
 function accCards(S) {
@@ -529,69 +505,7 @@ function accCards(S) {
 }
 
 
-/* ---------- over vs under: every graded two-way pick since launch ---------- */
-function sidesSection() {
-  const rows = (((BOARD.record || {}).sides) || {})[SPORT] || [], el = $("#sides");
-  if (!rows.length) { el.innerHTML = ""; return; }
-  const few = rows.some(r => r.n < 200) ? " Fewer than 200 picks on a side is too few to trust." : "";
-  el.innerHTML = `<p class="note"><b>Overs vs unders.</b> Every graded ${esc(SPORT)} over/under pick since launch. "At least X" alt lines are left out because they only come as overs.${few}</p>
-    <div class="tablewrap" style="max-height:none;margin-top:8px"><table class="t"><tr><th>Pick</th><th>Picks</th><th>Record</th><th title="Share of picks that won">Won</th><th title="Win rate needed to break even after the sportsbook's fee">Needed to profit</th><th title="Profit or loss for each $100 bet">Result per $100 bet</th></tr>
-    ${rows.map(r => `<tr><td>${esc(r.side)}</td><td>${r.n.toLocaleString()}</td><td>${r.wins}–${r.losses}</td><td>${(r.hit * 100).toFixed(1)}%</td><td>${(r.avg_breakeven * 100).toFixed(1)}%</td><td><span class="${r.roi >= 0 ? "pos" : "neg"}">${per100(r.roi)}</span></td></tr>`).join("")}</table></div>`;
-}
-
-/* ---------- record breakdowns: calibration, market type, per-player view, closing-line value ---------- */
-function breakdownSection() {
-  const B = (((BOARD.record || {}).breakdown) || {})[SPORT], el = $("#breakdown");
-  if (!B || !B.overall || !B.overall.n) { el.innerHTML = ""; return; }
-  const roiTxt = v => v == null ? "–" : `<span class="${v >= 0 ? "pos" : "neg"}">${per100(v)}</span>`;
-  const row = (label, r, extra = "") => `<tr><td>${esc(label)}${extra}</td><td>${r.n}</td><td>${r.wins}–${r.losses}</td><td>${pct(r.hit)}</td>
-      <td>${pct(r.avg_model)}</td><td>${pct(r.avg_breakeven)}</td><td>${roiTxt(r.roi)}</td></tr>`;
-  const head = first => `<tr><th>${first}</th><th>Picks</th><th>Record</th><th title="Share of picks that won">Won</th><th title="How often the model said these picks would win">Model predicted</th><th title="Win rate needed to break even after the sportsbook's fee">Needed to profit</th><th title="Profit or loss for each $100 bet">Result per $100 bet</th></tr>`;
-  const tbl = (first, rows) => `<div class="tablewrap" style="max-height:none;margin-top:8px"><table class="t">${head(first)}${rows.join("")}</table></div>`;
-  const o = B.overall, d = B.deduped, c = B.clv;
-  const clvCard = !c || !(c.vs_first || c.vs_last) ? "" : (() => {
-    const x = c.vs_first || c.vs_last, which = c.vs_first ? "when the pick was first made" : "at the last check before the game";
-    const a = x.avg * 100;
-    return `<div class="card"><div class="k">Did the odds move our way?</div><div class="big num ${a >= 0 ? "pos" : "neg"}">${a >= 0 ? "+" : "−"}${Math.abs(a).toFixed(1)}<small>pts</small></div>
-      <div class="sub">Change in the odds from ${which} to just before tip-off, measured in percentage points. The odds moved in the pick's favor on <b>${pct(x.beat)}</b> of ${x.n} picks.<br>Plus means DraftKings later agreed with the picks, which is a good early sign. Minus means it moved the other way.</div></div>`;
-  })();
-  const dedupCard = `<div class="card"><div class="k">One pick per player per game</div><div class="big num ${d.roi >= 0 ? "pos" : "neg"}">${per100(d.roi)}<small>per $100 bet</small></div>
-      <div class="sub"><b>${d.wins}–${d.losses}</b> (won ${pct(d.hit)}) on ${d.n} picks, counting only the biggest edge for each player.<br>All picks: ${roiTxt(o.roi)} per $100 on ${o.n}. Several bets on the same player tend to win or lose together, so this is a fairer count.</div></div>`;
-  const calib = (B.calibration || []).map(r => row(r.label, r)), edge = (B.by_edge || []).map(r => row(r.label, r));
-  const cls = (B.by_class || []).map(r => row(r.label, r));
-  const mk = (B.by_market || []).filter(r => r.n >= 5).map(r => row(MARKET[r.market_key] || r.market_key, r, r.kind === "alt" ? " <small style='color:var(--muted)'>(alt line)</small>" : ""));
-  el.innerHTML = `<div class="cards" style="margin-top:10px">${dedupCard}${clvCard}</div>
-    <p class="note"><b>Is the model's confidence honest?</b> When it says 65%, it should win about 65% of the time. If <b>Won</b> is well below <b>Model predicted</b>, the model is overconfident in that row.</p>
-    ${tbl("How confident the model was", calib)}
-    <p class="note"><b>Do bigger disagreements pay more?</b> If results don't improve as the gap with DraftKings grows, only taking the biggest gaps won't help.</p>
-    ${tbl("Size of disagreement", edge)}
-    <p class="note"><b>By type of bet.</b> Single stats are one number (points). Combo stats add several together (points + rebounds). Alt lines are "at least X" bets.</p>
-    ${tbl("Type of bet", cls)}
-    ${mk.length ? `<p class="note"><b>By stat</b> (5 or more picks).</p>${tbl("Stat", mk)}` : ""}`;
-}
-
-/* ---------- picks tables ---------- */
-const pickLabel = r => `${MARKET[r.market_key] || r.market_key}`;
-document.addEventListener("change", e => { if (e.target && e.target.id === "usageOnly") leansTable(); });
-function leansTable() {
-  const usageOnly = $("#usageOnly") && $("#usageOnly").checked;
-  const moved = r => r.usage_factor != null && Math.abs(r.usage_factor - 1) >= 0.03;
-  const rows = ((BOARD.record || {}).leans || []).filter(r => r.sport === SPORT && (!usageOnly || moved(r)));
-  $("#leansnote").innerHTML = `The picks where the model disagrees most with DraftKings, biggest first. Treat them as <b>ideas to look into, not advice</b>: so far, these picks have not beaten the sportsbook's built-in fee (see the track record below). Chances and edges here are <b>adjusted down</b> for the model's past over-confidence${(BOARD.record||{}).shrink ? ` (only about ${Math.round(BOARD.record.shrink*100)}% of its claimed gap has shown up in results)` : ""}.`;
-  $("#leans").innerHTML = `<tr><th>Player</th><th>Stat</th><th title="Over or Under the DraftKings number">Pick</th><th title="The price of the bet. Hover over a number to see it in dollars.">Odds</th><th title="How likely the model thinks this pick is to win">Model's chance</th><th title="How much higher the model's chance is than the odds imply">Edge</th><th title="The model's guess for the stat">Projection</th><th title="Projection moved because teammates are out (more or fewer minutes, targets or carries)">Usage</th></tr>` +
-    (rows.map(r => `<tr><td>${esc(r.player)} <small style="color:var(--muted)">${esc(r.team)}</small></td><td>${esc(pickLabel(r))}${r.kind === "alt" ? " <small style='color:var(--muted)'>(alt)</small>" : ""}</td>
-      <td><span class="pill ${r.side === "Over" ? "o" : "u"}" title="${SIDE_TIP(r.side)}">${esc(r.side)}</span> ${esc(r.line)}</td><td>${priceTip(r.price)}</td><td>${pct(r.model_prob)}</td><td>+${(r.edge * 100).toFixed(1)}%</td><td>${fmt(r.proj_mean)}</td><td>${moved(r) ? `<span class="ar ${r.usage_factor > 1 ? "pos" : "neg"}" title="Teammates out: projection scaled x${r.usage_factor.toFixed(2)}">${r.usage_factor > 1 ? "⬆" : "⬇"} x${r.usage_factor.toFixed(2)}</span>` : ""}</td></tr>`).join("") ||
-      `<tr><td colspan="8" style="color:var(--muted);text-align:left">No picks right now. They show up once DraftKings posts lines before a game.</td></tr>`);
-}
-function recordTable() {
-  const rows = ((BOARD.record || {}).recent || []).filter(r => r.sport === SPORT);
-  $("#recent-picks").innerHTML = `<tr><th>Date</th><th>Player</th><th>Market</th><th>Pick</th><th>Odds</th><th>Model's chance</th><th>What happened</th><th title="Profit or loss on a $100 bet">Result ($100 bet)</th></tr>` +
-    (rows.map(r => `<tr><td>${when(r.start_time, {month: "numeric", day: "numeric"})}</td><td>${esc(r.player)} <small style="color:var(--muted)">${esc(r.team)}</small></td><td>${esc(pickLabel(r))}</td>
-      <td><span class="pill ${r.side === "Over" ? "o" : "u"}" title="${SIDE_TIP(r.side)}">${esc(r.side)}</span> ${esc(r.line)}</td><td>${priceTip(r.price)}</td><td>${pct(r.model_prob)}</td><td>${fmt(r.actual)}</td>
-      <td class="${r.result === "win" ? "pos" : "neg"}">${r.result === "win" ? "Win" : "Loss"} ${r.profit_units != null ? `(${r.profit_units >= 0 ? "+$" : "−$"}${Math.abs(r.profit_units * 100).toFixed(0)})` : ""}</td></tr>`).join("") ||
-      `<tr><td colspan="8" style="color:var(--muted);text-align:left">Results appear after games finish.</td></tr>`);
-}
-
+/* ---------- projected winners ---------- */
 function winnersTable(pg) {
   const rows = pg.filter(g => g.win);
   $("#winhint").textContent = rows.length ? "From DraftKings' moneyline with the margin removed" : "";
@@ -739,7 +653,7 @@ function render() {
   document.querySelectorAll("tr.p").forEach(tr => tr.onclick = () => { const k = tr.dataset.k; OPEN.has(k) ? OPEN.delete(k) : OPEN.add(k); render(); });
   document.querySelectorAll("th[data-sort]").forEach(th => th.onclick = () => { SORT = SORT === th.dataset.sort ? "" : th.dataset.sort; render(); });
 
-  winnersTable(pg); leansTable(); recordTable(); sidesSection(); breakdownSection();
+  winnersTable(pg);
   const R = (S.recent || []).filter(r => matches(norm([r.player, r.team, TN[r.team], r.home, r.away].join(" ")), q) && (!TEAM || r.team === TEAM));
   $("#recent").innerHTML = `<tr><th>Date</th><th>Player</th><th>Stat</th><th>Projected</th><th>Range</th><th>Actual</th><th>Miss</th></tr>` +
     (R.map(r => { const miss = r.actual - r.mean, inr = r.actual >= r.lo && r.actual <= r.hi;
